@@ -1,6 +1,8 @@
 """Google account OAuth and Gmail draft/send operations."""
 import base64
+from email.headerregistry import Address
 from email.message import EmailMessage
+from email.utils import getaddresses
 from pathlib import Path
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
@@ -58,8 +60,18 @@ class GmailClient:
 
     @classmethod
     def create_draft(cls, recipient, subject, body_html, resume_path):
+        parsed_recipients = getaddresses([recipient or ""])
+        if len(parsed_recipients) != 1 or not parsed_recipients[0][1]:
+            raise ValueError("Enter one valid recipient email address in the job's Email field.")
+        address = parsed_recipients[0][1].strip()
+        if any(character.isspace() for character in address) or address.count("@") != 1:
+            raise ValueError("The job's Email field is not a valid email address. Enter one address such as name@example.com.")
+        try:
+            to_header = Address(addr_spec=address)
+        except ValueError as exc:
+            raise ValueError("The job's Email field is not a valid email address. Enter one address such as name@example.com.") from exc
         message = EmailMessage()
-        message["To"] = recipient
+        message["To"] = to_header
         message["Subject"] = subject
         message.set_content("This message contains an HTML cover letter. Open it in an HTML capable email client.")
         message.add_alternative(body_html, subtype="html")
