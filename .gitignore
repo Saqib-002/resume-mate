@@ -20,6 +20,8 @@ logs/
 settings.local.json
 *.key
 *.pem
+client_secret*.json
+gmail_token.json
 
 # Personal candidate data
 knowledge_base/*.md

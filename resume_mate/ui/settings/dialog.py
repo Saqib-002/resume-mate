@@ -1,10 +1,24 @@
 from pathlib import Path
-from PySide6.QtWidgets import QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QFormLayout, QTabWidget, QWidget, QFileDialog, QPlainTextEdit
+from PySide6.QtCore import QSize, QThread, Signal
+from PySide6.QtGui import QIcon
+from PySide6.QtWidgets import QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QFormLayout, QTabWidget, QWidget, QFileDialog, QPlainTextEdit, QToolButton
 from ...services.credentials import KeyStore
-from ...settings import database_path, output_directory, read_settings, write_settings
+from ...settings import current_settings_path, database_path, output_directory, read_settings, write_settings
 from ...services.generation.prompt_templates import GENERATION_PROMPT, REGENERATION_PROMPT, AVAILABLE_PLACEHOLDERS
 from ...services.gemini.knowledge_base import KNOWLEDGE_BASE_DIR
 from ...services.documents.resume_word import ensure_resume_template
+
+class GmailConnectWorker(QThread):
+    finished_with_result = Signal(bool, str)
+
+    def run(self):
+        try:
+            from ...services.gmail.client import GmailClient
+            GmailClient.connect()
+        except Exception as exc:
+            self.finished_with_result.emit(False, str(exc))
+        else:
+            self.finished_with_result.emit(True, "Google account authorization completed.")
 
 class SettingsDialog(QDialog):
     def __init__(self,parent=None):
@@ -28,25 +42,83 @@ class SettingsDialog(QDialog):
         self.regeneration_prompt = QPlainTextEdit(settings.get("regeneration_prompt", REGENERATION_PROMPT))
         prompt_layout.addWidget(self.regeneration_prompt)
         self.tabs.addTab(prompts, "Prompts")
+        gmail_page = QWidget()
+        gmail_layout = QVBoxLayout(gmail_page)
+        gmail_layout.addWidget(QLabel("Connect the app to Gmail using an OAuth Desktop client created in Google Cloud."))
+        self.gmail_client_file = QLineEdit(settings.get("gmail_oauth_client_file", ""))
+        gmail_row = QHBoxLayout()
+        oauth_label = QLabel("OAuth JSON")
+        oauth_info = QToolButton()
+        oauth_info.setText("ⓘ")
+        oauth_info.setToolTip(
+            "How to get this file:\n"
+            "1. Open Google Cloud Console and select or create a project.\n"
+            "2. Enable the Gmail API for that project.\n"
+            "3. Configure the OAuth consent screen and add your Google account as a test user if the app is in testing.\n"
+            "4. Open APIs & Services > Credentials > Create Credentials > OAuth client ID.\n"
+            "5. Choose Desktop app, create it, then download the JSON file.\n"
+            "6. Choose that downloaded JSON here and click Connect Google account."
+        )
+        gmail_row.addWidget(oauth_label)
+        gmail_row.addWidget(oauth_info)
+        gmail_row.addWidget(self.gmail_client_file)
+        gmail_browse = QPushButton("Choose OAuth JSON…")
+        gmail_row.addWidget(gmail_browse)
+        gmail_layout.addLayout(gmail_row)
+        token_path = Path.home() / ".resume-mate" / "gmail_token.json"
+        self.gmail_status = QLabel("Connected" if token_path.exists() else "Not connected")
+        gmail_layout.addWidget(self.gmail_status)
+        gmail_actions = QHBoxLayout()
+        self.connect_gmail_button = QPushButton("Connect Google account")
+        self.disconnect_gmail_button = QPushButton("Disconnect")
+        self.disconnect_gmail_button.setEnabled(token_path.exists())
+        gmail_actions.addWidget(self.connect_gmail_button)
+        gmail_actions.addWidget(self.disconnect_gmail_button)
+        gmail_layout.addLayout(gmail_actions)
+        gmail_layout.addStretch()
+        self.tabs.addTab(gmail_page, "Gmail")
+        gmail_browse.clicked.connect(self.choose_gmail_client_file)
+        self.connect_gmail_button.clicked.connect(self.connect_gmail)
+        self.disconnect_gmail_button.clicked.connect(self.disconnect_gmail)
         self.build_knowledge_base_tab()
         locations=QWidget(); location_form=QFormLayout(locations)
         self.db_path=QLineEdit(settings.get("database_path",str(database_path())))
         self.output_path=QLineEdit(settings.get("output_directory",str(output_directory())))
+        self.settings_path=QLineEdit(str(current_settings_path()))
         self.template_path=QLineEdit(settings.get("resume_template",str(Path(__file__).resolve().parents[3]/"templates"/"resume_template.docx")))
         dbrow=QHBoxLayout();dbrow.addWidget(self.db_path);dbbrowse=QPushButton("Browse…");dbrow.addWidget(dbbrowse)
         outrow=QHBoxLayout();outrow.addWidget(self.output_path);outbrowse=QPushButton("Browse…");outrow.addWidget(outbrowse)
+        settingsrow=QHBoxLayout();settingsrow.addWidget(self.settings_path);settingsbrowse=QPushButton("Browse…");settingsrow.addWidget(settingsbrowse)
         templaterow=QHBoxLayout()
         templaterow.addWidget(self.template_path)
         templatebrowse=QPushButton("Browse…")
-        download_template=QPushButton("Download copy…")
+        download_template=QPushButton()
+        download_template.setIcon(QIcon(str(Path(__file__).resolve().parents[3] / "assets" / "download.svg")))
+        download_template.setIconSize(QSize(18, 18))
+        download_template.setToolTip("Download a copy of the resume template")
         templaterow.addWidget(templatebrowse)
         templaterow.addWidget(download_template)
         location_form.addRow("SQLite database file",dbrow)
         location_form.addRow("Generated files folder",outrow)
+        location_form.addRow("Settings JSON file",settingsrow)
         location_form.addRow("Resume Word template",templaterow)
         self.tabs.addTab(locations,"Storage")
+        assets = Path(__file__).resolve().parents[3] / "assets"
+        tab_icons = {
+            "Gemini": "ai.svg",
+            "Prompts": "prompts.svg",
+            "Gmail": "gmail.svg",
+            "Knowledge Base": "knowledge_base.svg",
+            "Storage": "archive.svg",
+        }
+        for index in range(self.tabs.count()):
+            title = self.tabs.tabText(index)
+            icon_file = tab_icons.get(title)
+            if icon_file:
+                self.tabs.setTabIcon(index, QIcon(str(assets / icon_file)))
         dbbrowse.clicked.connect(lambda:self.browse_file(self.db_path))
         outbrowse.clicked.connect(lambda:self.browse_folder(self.output_path))
+        settingsbrowse.clicked.connect(self.browse_settings_path)
         templatebrowse.clicked.connect(lambda:self.browse_file(self.template_path,"Word template (*.docx)"))
         download_template.clicked.connect(self.download_template_copy)
         buttons=QDialogButtonBox(QDialogButtonBox.Save|QDialogButtonBox.Close); buttons.accepted.connect(self.save); buttons.rejected.connect(self.reject); layout.addWidget(buttons)
@@ -67,6 +139,8 @@ class SettingsDialog(QDialog):
         layout.addWidget(self.knowledge_preview)
         buttons = QHBoxLayout()
         upload = QPushButton("Upload Markdown")
+        upload.setIcon(QIcon(str(Path(__file__).resolve().parents[3] / "assets" / "upload.svg")))
+        upload.setIconSize(QSize(18, 18))
         delete = QPushButton("Delete selected")
         buttons.addWidget(upload)
         buttons.addWidget(delete)
@@ -160,9 +234,13 @@ class SettingsDialog(QDialog):
         settings["database_path"]=self.db_path.text().strip()
         settings["output_directory"]=self.output_path.text().strip()
         settings["resume_template"]=self.template_path.text().strip()
+        settings["gmail_oauth_client_file"] = self.gmail_client_file.text().strip()
         settings["generation_prompt"] = self.generation_prompt.toPlainText()
         settings["regeneration_prompt"] = self.regeneration_prompt.toPlainText()
-        write_settings(settings)
+        if not self.settings_path.text().strip():
+            QMessageBox.warning(self, "Settings path required", "Choose a path for the settings JSON file.")
+            return
+        write_settings(settings, Path(self.settings_path.text().strip()))
         window=self.parent()
         while window and not hasattr(window,"apply_theme"):window=window.parent()
         if window:window.apply_theme(settings["theme"])
@@ -173,12 +251,57 @@ class SettingsDialog(QDialog):
     def browse_folder(self,field):
         path=QFileDialog.getExistingDirectory(self,"Choose generated files folder",field.text())
         if path:field.setText(path)
+    def browse_settings_path(self):
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Choose settings JSON location",
+            self.settings_path.text(),
+            "JSON files (*.json)",
+        )
+        if path:
+            if not path.lower().endswith(".json"):
+                path += ".json"
+            self.settings_path.setText(path)
+    def choose_gmail_client_file(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Choose Google OAuth client JSON", "", "JSON files (*.json)")
+        if path:
+            self.gmail_client_file.setText(path)
+    def connect_gmail(self):
+        settings = read_settings()
+        settings["gmail_oauth_client_file"] = self.gmail_client_file.text().strip()
+        write_settings(settings)
+        self.connect_gmail_button.setEnabled(False)
+        self.gmail_status.setText("Waiting for Google sign-in in your browser…")
+        self.gmail_worker = GmailConnectWorker(self)
+        self.gmail_worker.finished_with_result.connect(self.gmail_connection_finished)
+        self.gmail_worker.start()
+    def gmail_connection_finished(self, success, message):
+        self.connect_gmail_button.setEnabled(True)
+        self.disconnect_gmail_button.setEnabled(success)
+        self.gmail_status.setText("Connected to Google account" if success else "Connection failed")
+        if success:
+            QMessageBox.information(self, "Gmail connected", message)
+        else:
+            QMessageBox.critical(self, "Google connection failed", message)
+    def disconnect_gmail(self):
+        answer = QMessageBox.question(
+            self, "Disconnect Gmail", "Remove this app's saved Google authorization from this computer?"
+        )
+        if answer != QMessageBox.Yes:
+            return
+        from ...services.gmail.client import GmailClient
+        try:
+            GmailClient.disconnect()
+        except Exception as exc:
+            QMessageBox.warning(self, "Disconnect warning", str(exc))
+        self.gmail_status.setText("Not connected")
+        self.disconnect_gmail_button.setEnabled(False)
     def download_template_copy(self):
         source = ensure_resume_template(self.template_path.text().strip())
         destination, _ = QFileDialog.getSaveFileName(
             self,
             "Download resume template",
-            "Resume Bot Template.docx",
+            "Resume Mate Template.docx",
             "Word document (*.docx)",
         )
         if not destination:

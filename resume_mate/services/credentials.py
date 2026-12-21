@@ -2,7 +2,8 @@ import uuid
 from ..settings import read_settings, write_settings
 
 class KeyStore:
-    SERVICE="resume-bot-gemini"
+    SERVICE="resume-mate-gemini"
+    LEGACY_SERVICES = ("resume-bot-gemini",)
     @staticmethod
     def _backend():
         try:
@@ -16,6 +17,14 @@ class KeyStore:
         result=[]
         for label in read_settings().get("gemini_key_labels",[]):
             secret=backend.get_password(cls.SERVICE,label)
+            if not secret:
+                for old_service in cls.LEGACY_SERVICES:
+                    secret = backend.get_password(old_service, label)
+                    if secret:
+                        # Migrate under the new product service name and leave
+                        # the legacy item intact until the user removes it.
+                        backend.set_password(cls.SERVICE, label, secret)
+                        break
             if secret:result.append((label,secret))
         return result
     @classmethod

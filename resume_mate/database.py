@@ -2,7 +2,7 @@
 from pathlib import Path
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
-from .models import ApplicationQuestion, Base, Draft, Job
+from .models import ApplicationQuestion, Base, Draft, EmailDraft, Job
 
 from .settings import database_path
 

@@ -1,13 +1,13 @@
-# Resume Bot (local desktop app)
+# Resume Mate (local desktop app)
 
-The first module is a local PySide6 desktop app for job intake, queue processing, saved draft versions, and Excel export. It uses SQLite under `%USERPROFILE%\.resume-bot\resume_bot.sqlite3`; verified candidate Markdown facts live in the project’s `knowledge_base/` folder and are loaded from there for generation.
+Resume Mate is a local PySide6 desktop app for job intake, queue processing, saved draft versions, and Excel export. It uses SQLite under `%USERPROFILE%\.resume-mate\resume_mate.sqlite3`; verified candidate Markdown facts live in `knowledge_base/` and are loaded from there for generation.
 
 ## Run on Windows
 
 1. Install Python 3.11 or newer.
 2. In PowerShell, from this folder run `py -m venv .venv`, then `.\.venv\Scripts\Activate.ps1`.
 3. Install packages with `python -m pip install -r requirements.txt`.
-4. Start with `python -m resume_bot` (or `python resume_bot.py`).
+4. Start with `python resume_mate.py` (or `python -m resume_mate`).
 5. Open **Settings** in the app, paste each Gemini API key, and choose **Add key**. Choose a model name if you want to change the default `gemini-2.5-flash`.
 
 The main window has a compact top page bar for Jobs and Settings. The Jobs page contains the stage filter, date range, job table (including added date), and the job actions. Select a row to edit or delete it; double click also opens the job editor. Add any number of application question and answer pairs with **+ Add question**. Gemini is prompted to answer each question separately in the generated draft. Processed jobs can be viewed, exported individually as Word, regenerated with an instruction, and exported to Excel. Each regeneration creates another retained version. Delete a draft version from its draft viewer.
@@ -15,7 +15,7 @@ The main window has a compact top page bar for Jobs and Settings. The Jobs page 
 ## Project structure
 
 ```text
-resume_bot/
+resume_mate/
   models/                 Job, draft, and application-question records
   services/
     credentials.py        OS keychain access
@@ -31,7 +31,7 @@ resume_bot/
   database.py             Engine, sessions, initialization/migration
   settings.py             Non-secret preferences
   __main__.py             Application startup
-resume_bot.py   Compatibility launcher
+resume_mate.py  Desktop app launcher
 ```
 
 Each UI feature has a focused module; stage-specific views live in separate folders. Add stage-specific behavior in that stage's `view.py`, shared table behavior in `ui/stages/table.py`, and cross-stage orchestration in `ui/main_window.py`. Keep Gemini/network logic outside Qt widgets under `services/gemini/`.
@@ -45,3 +45,9 @@ Gemini now returns validated JSON using the automation guide resume structure: `
 The structured pipeline is split across `services/generation/schema.py`, `services/gemini/client.py`, `services/documents/resume_word.py`, `services/documents/html_word.py`, and `services/documents/pipeline.py` so schema validation, AI requests, and document rendering stay separate.
 
 Generation and regeneration prompt templates can be edited in **Settings -> Prompts**. Supported variables are shown in that tab. The response schema is still enforced by the application independently of prompt text. Prompt values are saved in `settings.json`.
+
+## Gmail email draft stage
+
+The Jobs table has a **Create Gmail draft** action for a processed job. It uses the latest generated cover-letter HTML as the email body and attaches that version's generated resume. Email drafts appear on the **Email drafts** page, where you can send or delete them. Sending requires explicit confirmation in the UI.
+
+To connect Gmail, create an OAuth client in Google Cloud as a **Desktop app**, enable the Gmail API, download the client JSON, then choose it in **Settings -> Gmail** and click **Connect Google account**. Complete Google's sign-in/consent flow in the opened browser. The OAuth token is kept in `%USERPROFILE%\\.resume-mate\\gmail_token.json`; OAuth client JSON and token files are ignored by Git. Install new dependencies after pulling this feature with `python -m pip install -r requirements.txt`.
