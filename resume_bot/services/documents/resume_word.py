@@ -12,6 +12,17 @@ def _default_template(path):
         doc.add_heading(title,1);doc.add_paragraph(token)
     doc.save(path)
 
+def ensure_resume_template(path=None):
+    """Return an existing configured template or create the starter template."""
+    if path is None:
+        settings = read_settings()
+        path = Path(settings.get("resume_template", Path(__file__).resolve().parents[3] / "templates" / "resume_template.docx"))
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists():
+        _default_template(path)
+    return path
+
 def _replace_placeholder(doc, token, lines):
     for paragraph in list(doc.paragraphs):
         if token not in paragraph.text: continue
@@ -24,8 +35,7 @@ def _replace_placeholder(doc, token, lines):
 
 def build_resume(path, data):
     settings=read_settings();template=Path(settings.get("resume_template",Path(__file__).resolve().parents[3]/"templates"/"resume_template.docx"))
-    template.parent.mkdir(parents=True,exist_ok=True)
-    if not template.exists():_default_template(template)
+    template = ensure_resume_template(template)
     doc=Document(template)
     has_target_placeholder = any("{{TARGET_ROLE}}" in paragraph.text for paragraph in doc.paragraphs)
     if not has_target_placeholder:

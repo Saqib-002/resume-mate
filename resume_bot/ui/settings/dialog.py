@@ -3,6 +3,8 @@ from PySide6.QtWidgets import QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QL
 from ...services.credentials import KeyStore
 from ...settings import database_path, output_directory, read_settings, write_settings
 from ...services.generation.prompt_templates import GENERATION_PROMPT, REGENERATION_PROMPT, AVAILABLE_PLACEHOLDERS
+from ...services.gemini.knowledge_base import KNOWLEDGE_BASE_DIR
+from ...services.documents.resume_word import ensure_resume_template
 
 class SettingsDialog(QDialog):
     def __init__(self,parent=None):
@@ -26,13 +28,19 @@ class SettingsDialog(QDialog):
         self.regeneration_prompt = QPlainTextEdit(settings.get("regeneration_prompt", REGENERATION_PROMPT))
         prompt_layout.addWidget(self.regeneration_prompt)
         self.tabs.addTab(prompts, "Prompts")
+        self.build_knowledge_base_tab()
         locations=QWidget(); location_form=QFormLayout(locations)
         self.db_path=QLineEdit(settings.get("database_path",str(database_path())))
         self.output_path=QLineEdit(settings.get("output_directory",str(output_directory())))
         self.template_path=QLineEdit(settings.get("resume_template",str(Path(__file__).resolve().parents[3]/"templates"/"resume_template.docx")))
         dbrow=QHBoxLayout();dbrow.addWidget(self.db_path);dbbrowse=QPushButton("Browse…");dbrow.addWidget(dbbrowse)
         outrow=QHBoxLayout();outrow.addWidget(self.output_path);outbrowse=QPushButton("Browse…");outrow.addWidget(outbrowse)
-        templaterow=QHBoxLayout();templaterow.addWidget(self.template_path);templatebrowse=QPushButton("Browse…");templaterow.addWidget(templatebrowse)
+        templaterow=QHBoxLayout()
+        templaterow.addWidget(self.template_path)
+        templatebrowse=QPushButton("Browse…")
+        download_template=QPushButton("Download copy…")
+        templaterow.addWidget(templatebrowse)
+        templaterow.addWidget(download_template)
         location_form.addRow("SQLite database file",dbrow)
         location_form.addRow("Generated files folder",outrow)
         location_form.addRow("Resume Word template",templaterow)
@@ -40,8 +48,94 @@ class SettingsDialog(QDialog):
         dbbrowse.clicked.connect(lambda:self.browse_file(self.db_path))
         outbrowse.clicked.connect(lambda:self.browse_folder(self.output_path))
         templatebrowse.clicked.connect(lambda:self.browse_file(self.template_path,"Word template (*.docx)"))
+        download_template.clicked.connect(self.download_template_copy)
         buttons=QDialogButtonBox(QDialogButtonBox.Save|QDialogButtonBox.Close); buttons.accepted.connect(self.save); buttons.rejected.connect(self.reject); layout.addWidget(buttons)
         add.clicked.connect(self.add_key); remove.clicked.connect(self.remove_key); self.reload()
+        self.reload_knowledge_files()
+    def build_knowledge_base_tab(self):
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.addWidget(QLabel(f"Fact files used by Gemini: {KNOWLEDGE_BASE_DIR}"))
+        self.knowledge_files = QTableWidget(0, 2)
+        self.knowledge_files.setHorizontalHeaderLabels(["Markdown file", "Size"])
+        self.knowledge_files.setSelectionBehavior(QTableWidget.SelectRows)
+        self.knowledge_files.setEditTriggers(QTableWidget.NoEditTriggers)
+        layout.addWidget(self.knowledge_files)
+        self.knowledge_preview = QPlainTextEdit()
+        self.knowledge_preview.setReadOnly(True)
+        self.knowledge_preview.setPlaceholderText("Select a file to preview it.")
+        layout.addWidget(self.knowledge_preview)
+        buttons = QHBoxLayout()
+        upload = QPushButton("Upload Markdown")
+        delete = QPushButton("Delete selected")
+        buttons.addWidget(upload)
+        buttons.addWidget(delete)
+        layout.addLayout(buttons)
+        self.tabs.addTab(page, "Knowledge Base")
+        upload.clicked.connect(self.upload_knowledge_files)
+        delete.clicked.connect(self.delete_knowledge_file)
+        self.knowledge_files.itemSelectionChanged.connect(self.preview_knowledge_file)
+
+    def reload_knowledge_files(self):
+        KNOWLEDGE_BASE_DIR.mkdir(parents=True, exist_ok=True)
+        files = sorted(KNOWLEDGE_BASE_DIR.glob("*.md"))
+        self.knowledge_files.setRowCount(len(files))
+        for row, path in enumerate(files):
+            self.knowledge_files.setItem(row, 0, QTableWidgetItem(path.name))
+            self.knowledge_files.setItem(row, 1, QTableWidgetItem(f"{path.stat().st_size:,} bytes"))
+        self.knowledge_files.resizeColumnsToContents()
+        if not files:
+            self.knowledge_preview.clear()
+
+    def selected_knowledge_file(self):
+        row = self.knowledge_files.currentRow()
+        if row < 0 or self.knowledge_files.item(row, 0) is None:
+            return None
+        return KNOWLEDGE_BASE_DIR / self.knowledge_files.item(row, 0).text()
+
+    def preview_knowledge_file(self):
+        path = self.selected_knowledge_file()
+        if path and path.is_file():
+            self.knowledge_preview.setPlainText(path.read_text(encoding="utf-8"))
+
+    def upload_knowledge_files(self):
+        paths, _ = QFileDialog.getOpenFileNames(
+            self, "Upload candidate fact files", "", "Markdown files (*.md)"
+        )
+        if not paths:
+            return
+        KNOWLEDGE_BASE_DIR.mkdir(parents=True, exist_ok=True)
+        for source in paths:
+            source_path = Path(source)
+            destination = KNOWLEDGE_BASE_DIR / source_path.name
+            if destination.exists():
+                answer = QMessageBox.question(
+                    self, "Replace file?", f"{source_path.name} already exists. Replace it?"
+                )
+                if answer != QMessageBox.Yes:
+                    continue
+            try:
+                destination.write_text(source_path.read_text(encoding="utf-8"), encoding="utf-8")
+            except (OSError, UnicodeError) as exc:
+                QMessageBox.warning(self, "Upload failed", f"Could not upload {source_path.name}:\n{exc}")
+        self.reload_knowledge_files()
+
+    def delete_knowledge_file(self):
+        path = self.selected_knowledge_file()
+        if not path:
+            return
+        answer = QMessageBox.question(
+            self, "Delete fact file?", f"Permanently delete {path.name} from the knowledge base?"
+        )
+        if answer != QMessageBox.Yes:
+            return
+        try:
+            path.unlink()
+        except OSError as exc:
+            QMessageBox.warning(self, "Delete failed", str(exc))
+            return
+        self.reload_knowledge_files()
+
     def reload(self):
         try:keys=KeyStore.list_keys()
         except Exception as exc:QMessageBox.warning(self,"Keychain",str(exc));keys=[]
@@ -79,3 +173,21 @@ class SettingsDialog(QDialog):
     def browse_folder(self,field):
         path=QFileDialog.getExistingDirectory(self,"Choose generated files folder",field.text())
         if path:field.setText(path)
+    def download_template_copy(self):
+        source = ensure_resume_template(self.template_path.text().strip())
+        destination, _ = QFileDialog.getSaveFileName(
+            self,
+            "Download resume template",
+            "Resume Bot Template.docx",
+            "Word document (*.docx)",
+        )
+        if not destination:
+            return
+        if not destination.lower().endswith(".docx"):
+            destination += ".docx"
+        try:
+            Path(destination).write_bytes(source.read_bytes())
+        except OSError as exc:
+            QMessageBox.warning(self, "Template export failed", str(exc))
+            return
+        QMessageBox.information(self, "Template downloaded", f"Template saved to:\n{destination}")
