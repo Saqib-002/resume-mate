@@ -12,14 +12,32 @@ class KeyStore:
         except Exception:return None
     @classmethod
     def list_keys(cls):
+        settings = read_settings()
+        disabled = set(settings.get("disabled_gemini_key_labels", []))
+        return [
+            (label, secret)
+            for label, secret in cls.list_saved_keys()
+            if label not in disabled
+        ]
+
+    @classmethod
+    def list_saved_keys(cls):
         backend=cls._backend()
         if not backend:return []
         result=[]
         for label in read_settings().get("gemini_key_labels",[]):
-            secret=backend.get_password(cls.SERVICE,label)
+            try:
+                secret=backend.get_password(cls.SERVICE,label)
+            except Exception:
+                # One unreadable Windows credential must not prevent the other
+                # configured keys from being used.
+                secret = None
             if not secret:
                 for old_service in cls.LEGACY_SERVICES:
-                    secret = backend.get_password(old_service, label)
+                    try:
+                        secret = backend.get_password(old_service, label)
+                    except Exception:
+                        secret = None
                     if secret:
                         # Migrate under the new product service name and leave
                         # the legacy item intact until the user removes it.
@@ -27,6 +45,17 @@ class KeyStore:
                         break
             if secret:result.append((label,secret))
         return result
+
+    @classmethod
+    def set_enabled(cls, label, enabled):
+        settings = read_settings()
+        disabled = set(settings.get("disabled_gemini_key_labels", []))
+        if enabled:
+            disabled.discard(label)
+        else:
+            disabled.add(label)
+        settings["disabled_gemini_key_labels"] = sorted(disabled)
+        write_settings(settings)
     @classmethod
     def add(cls,secret):
         backend=cls._backend()

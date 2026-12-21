@@ -179,7 +179,18 @@ class MainWindow(QMainWindow):
         job_id=self.pending.pop(0)
         with Session.begin() as session:
             job=session.get(Job,job_id);job.stage="Processing";job.job_status="Processing..."
-        self.refresh();worker=JobWorker(job_id);self.workers.append(worker);worker.completed.connect(self.on_processed);worker.start()
+        self.refresh()
+        worker=JobWorker(job_id)
+        self.workers.append(worker)
+        worker.progress.connect(self.on_processing_progress)
+        worker.completed.connect(self.on_processed)
+        worker.start()
+    def on_processing_progress(self, job_id, key_number, attempt_number):
+        with Session.begin() as session:
+            job = session.get(Job, job_id)
+            if job is not None and job.stage == "Processing":
+                job.job_status = f"Processing [{key_number}]-[{attempt_number}]"
+        self.refresh()
     def on_processed(self,job_id,content,error):
         with Session.begin() as session:
             job=session.get(Job,job_id)
@@ -228,7 +239,12 @@ class MainWindow(QMainWindow):
                   f"Change request: {text or 'Improve the draft using job details.'}\n"
                   "Preserve all sections not mentioned in the change request.")
         with Session.begin() as session:session.get(Job,job_id).stage="Processing"
-        self.refresh();worker=JobWorker(job_id,text);self.workers.append(worker);worker.completed.connect(self.on_processed);worker.start()
+        self.refresh()
+        worker = JobWorker(job_id, text)
+        self.workers.append(worker)
+        worker.progress.connect(self.on_processing_progress)
+        worker.completed.connect(self.on_processed)
+        worker.start()
     def view_drafts(self):
         job_id=self.selected_id()
         if job_id is None:return

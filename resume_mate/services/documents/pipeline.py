@@ -20,8 +20,8 @@ def build_documents(job,data):
         cover_path=root/"Cover Letter.docx";html_to_word(cover_path,data["cover_letter_html"])
     return {"resume":str(resume_path),"cover_letter":str(cover_path) if cover_path else ""}
 
-def generate_and_build(job,instruction=""):
+def generate_and_build(job, instruction="", progress_callback=None):
     from ..gemini.client import generate_draft
-    response=parse_and_validate(generate_draft(job,instruction))
+    response=parse_and_validate(generate_draft(job, instruction, progress_callback))
     files=build_documents(job,response)
     return json.dumps({"response":response,"files":files},ensure_ascii=False)

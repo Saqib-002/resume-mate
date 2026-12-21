@@ -1,7 +1,7 @@
 from pathlib import Path
-from PySide6.QtCore import QSize, QThread, Signal
+from PySide6.QtCore import QSize, QThread, Signal, Qt
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QFormLayout, QTabWidget, QWidget, QFileDialog, QPlainTextEdit, QToolButton
+from PySide6.QtWidgets import QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QFormLayout, QTabWidget, QWidget, QFileDialog, QPlainTextEdit, QToolButton, QComboBox, QSpinBox
 from ...services.credentials import KeyStore
 from ...settings import current_settings_path, database_path, output_directory, read_settings, write_settings
 from ...services.generation.prompt_templates import GENERATION_PROMPT, REGENERATION_PROMPT, AVAILABLE_PLACEHOLDERS
@@ -26,10 +26,21 @@ class SettingsDialog(QDialog):
         settings = read_settings()
         general=QWidget(); general_layout=QVBoxLayout(general)
         general_layout.addWidget(QLabel("Gemini keys are stored in the operating system credential store."))
-        self.keys=QTableWidget(0,1); self.keys.setHorizontalHeaderLabels(["Saved API keys"]); self.keys.setSelectionBehavior(QTableWidget.SelectRows); self.keys.setEditTriggers(QTableWidget.NoEditTriggers); general_layout.addWidget(self.keys)
+        self.keys=QTableWidget(0,2); self.keys.setHorizontalHeaderLabels(["Saved API keys", "Use for requests"]); self.keys.setSelectionBehavior(QTableWidget.SelectRows); self.keys.setEditTriggers(QTableWidget.NoEditTriggers); general_layout.addWidget(self.keys)
+        self.keys.itemChanged.connect(self.on_key_enabled_changed)
         row=QHBoxLayout(); self.new_key=QLineEdit(); self.new_key.setPlaceholderText("Paste Gemini API key"); self.new_key.setEchoMode(QLineEdit.Password); add=QPushButton("Add key"); remove=QPushButton("Remove selected"); row.addWidget(self.new_key); row.addWidget(add); row.addWidget(remove); general_layout.addLayout(row)
-        form=QFormLayout(); self.model=QLineEdit(read_settings().get("gemini_model","gemini-2.5-flash")); form.addRow("Gemini model",self.model)
-        from PySide6.QtWidgets import QComboBox
+        form=QFormLayout()
+        self.model=QComboBox()
+        self.model.setEditable(True)
+        self.model.addItems(["gemini-3.8-flash", "gemini-3.5-flash-lite"])
+        self.model.setCurrentText(settings.get("gemini_model", "gemini-3.8-flash"))
+        self.model.setToolTip("Choose a model or type another supported Gemini model ID.")
+        form.addRow("Gemini model",self.model)
+        self.attempts = QSpinBox()
+        self.attempts.setRange(1, 10)
+        self.attempts.setValue(int(settings.get("gemini_attempts_per_key", 2)))
+        self.attempts.setToolTip("Number of times each enabled API key can be tried for one generation.")
+        form.addRow("Attempts per key", self.attempts)
         self.theme=QComboBox();self.theme.addItems(["System","Light","Dark"]);self.theme.setCurrentText(read_settings().get("theme","System"));form.addRow("App theme",self.theme)
         general_layout.addLayout(form); self.tabs.addTab(general,"Gemini")
         prompts = QWidget()
@@ -211,11 +222,28 @@ class SettingsDialog(QDialog):
         self.reload_knowledge_files()
 
     def reload(self):
-        try:keys=KeyStore.list_keys()
+        try:keys=KeyStore.list_saved_keys()
         except Exception as exc:QMessageBox.warning(self,"Keychain",str(exc));keys=[]
+        disabled = set(read_settings().get("disabled_gemini_key_labels", []))
+        self.keys.blockSignals(True)
         self.keys.setRowCount(len(keys))
-        for row,(label,_) in enumerate(keys):self.keys.setItem(row,0,QTableWidgetItem(label))
+        for row,(label,_) in enumerate(keys):
+            label_item = QTableWidgetItem(label)
+            label_item.setFlags(label_item.flags() & ~Qt.ItemIsEditable)
+            enabled_item = QTableWidgetItem()
+            enabled_item.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+            enabled_item.setCheckState(Qt.Unchecked if label in disabled else Qt.Checked)
+            self.keys.setItem(row,0,label_item)
+            self.keys.setItem(row,1,enabled_item)
+        self.keys.blockSignals(False)
         self.keys.resizeColumnsToContents()
+    def on_key_enabled_changed(self, item):
+        if item.column() != 1:
+            return
+        label_item = self.keys.item(item.row(), 0)
+        if label_item is None:
+            return
+        KeyStore.set_enabled(label_item.text(), item.checkState() == Qt.Checked)
     def add_key(self):
         value=self.new_key.text().strip()
         if not value:QMessageBox.information(self,"Gemini key","Paste a key first.");return
@@ -229,7 +257,8 @@ class SettingsDialog(QDialog):
         if QMessageBox.question(self,"Remove key",f"Remove {label}?")==QMessageBox.Yes:KeyStore.remove(label);self.reload()
     def save(self):
         settings=read_settings()
-        settings["gemini_model"]=self.model.text().strip() or "gemini-2.5-flash"
+        settings["gemini_model"]=self.model.currentText().strip() or "gemini-3.8-flash"
+        settings["gemini_attempts_per_key"] = self.attempts.value()
         settings["theme"]=self.theme.currentText()
         settings["database_path"]=self.db_path.text().strip()
         settings["output_directory"]=self.output_path.text().strip()
