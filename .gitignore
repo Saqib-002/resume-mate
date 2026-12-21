@@ -1,0 +1,39 @@
+# Python environments and bytecode
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Local runtime data
+*.sqlite
+*.sqlite3
+*.db
+output/
+generated/
+logs/
+
+# Local secrets and settings
+.env
+.env.*
+!.env.example
+settings.local.json
+*.key
+*.pem
+
+# Personal candidate data
+knowledge_base/*.md
+!knowledge_base/.gitkeep
+
+# Build and packaging output
+build/
+dist/
+*.spec
+*.egg-info/
+
+# Editor and operating-system files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini
