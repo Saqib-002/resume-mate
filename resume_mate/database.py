@@ -12,6 +12,18 @@ DATA_DIR = database_path().parent
 engine = create_engine(f"sqlite:///{database_path()}")
 Session = sessionmaker(engine, expire_on_commit=False)
 
+
+def reconfigure_database() -> None:
+    """Rebind the shared engine and session factory to the configured SQLite file."""
+    global engine
+    next_path = database_path()
+    next_url = f"sqlite:///{next_path}"
+    if engine.url.render_as_string(hide_password=False) == next_url:
+        return
+    engine.dispose()
+    engine = create_engine(next_url)
+    Session.configure(bind=engine)
+
 def initialize_database() -> None:
     with engine.connect() as connection:
         tracked = inspect(connection).has_table("alembic_version")

@@ -135,7 +135,9 @@ class SettingsDialog(QDialog):
         settingsbrowse.clicked.connect(self.browse_settings_path)
         templatebrowse.clicked.connect(lambda:self.browse_file(self.template_path,"Word template (*.docx)"))
         download_template.clicked.connect(self.download_template_copy)
-        buttons=QDialogButtonBox(QDialogButtonBox.Save|QDialogButtonBox.Close); buttons.accepted.connect(self.save); buttons.rejected.connect(self.reject); layout.addWidget(buttons)
+        buttons=QDialogButtonBox(QDialogButtonBox.Save)
+        buttons.accepted.connect(self.save)
+        layout.addWidget(buttons)
         add.clicked.connect(self.add_key); remove.clicked.connect(self.remove_key); self.reload()
         self.reload_knowledge_files()
     def build_knowledge_base_tab(self):
@@ -278,9 +280,19 @@ class SettingsDialog(QDialog):
             QMessageBox.warning(self, "Settings path required", "Choose a path for the settings JSON file.")
             return
         write_settings(settings, Path(self.settings_path.text().strip()))
+        from ... import database
+        try:
+            database.reconfigure_database()
+            database.initialize_database()
+        except Exception as exc:
+            QMessageBox.critical(self, "Database unavailable", f"Could not open the configured database:\n{exc}")
+            return
         window=self.parent()
         while window and not hasattr(window,"apply_theme"):window=window.parent()
-        if window:window.apply_theme(settings["theme"])
+        if window:
+            window.apply_theme(settings["theme"])
+            window.refresh()
+            window.email_page.refresh()
         self.accept()
     def browse_file(self,field,file_filter="SQLite database (*.sqlite3 *.db)"):
         path,_=QFileDialog.getOpenFileName(self,"Choose file",field.text(),file_filter)
