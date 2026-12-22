@@ -6,7 +6,8 @@ from ...settings import read_settings
 
 def _default_template(path):
     doc=Document(); section=doc.sections[0]; section.top_margin=Inches(.5); section.bottom_margin=Inches(.5)
-    doc.add_heading("Saqib Ali Shah",0)
+    doc.add_heading("{{NAME}}",0)
+    doc.add_paragraph("{{CONTACT_NUMBER}} | {{EMAIL}} | {{PORTFOLIO_LINK}} | {{GITHUB_LINK}} | {{LINKEDIN_LINK}}")
     doc.add_paragraph("{{TARGET_ROLE}}",style="Subtitle")
     for title,token in [("Summary","{{SUMMARY}}"),("Education","{{EDUCATION_LIST}}"),("Experience","{{EXPERIENCE_LIST}}"),("Technical Projects","{{PROJECTS_LIST}}"),("Certifications","{{CERTIFICATIONS_LIST}}"),("Technical Skills","{{SKILLS_LIST}}")]:
         doc.add_heading(title,1);doc.add_paragraph(token)
@@ -37,6 +38,21 @@ def build_resume(path, data):
     settings=read_settings();template=Path(settings.get("resume_template",Path(__file__).resolve().parents[3]/"templates"/"resume_template.docx"))
     template = ensure_resume_template(template)
     doc=Document(template)
+    settings = read_settings()
+    replacements = {
+        "{{NAME}}": settings.get("resume_name", "Saqib Ali Shah"),
+        "{{CONTACT_NUMBER}}": settings.get("contact_number", ""),
+        "{{EMAIL}}": settings.get("resume_email", ""),
+        "{{PORTFOLIO_LINK}}": settings.get("portfolio_link", ""),
+        "{{GITHUB_LINK}}": settings.get("github_link", ""),
+        "{{LINKEDIN_LINK}}": settings.get("linkedin_link", ""),
+    }
+    for paragraph in doc.paragraphs:
+        if any(token in paragraph.text for token in replacements):
+            text = paragraph.text
+            for token, value in replacements.items():
+                text = text.replace(token, value)
+            paragraph.text = text
     has_target_placeholder = any("{{TARGET_ROLE}}" in paragraph.text for paragraph in doc.paragraphs)
     if not has_target_placeholder:
         for paragraph in doc.paragraphs:
