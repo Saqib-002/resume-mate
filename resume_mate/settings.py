@@ -1,5 +1,7 @@
 import json
+import os
 import shutil
+import tempfile
 from pathlib import Path
 
 DEFAULT_DATA_DIR = Path.home() / ".resume-mate"
@@ -41,8 +43,11 @@ def current_settings_path() -> Path:
     return DEFAULT_SETTINGS_PATH
 
 def read_settings() -> dict:
-    try: return json.loads(current_settings_path().read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError): return {}
+    try:
+        value = json.loads(current_settings_path().read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return value if isinstance(value, dict) else {}
 
 def database_path() -> Path:
     configured = read_settings().get("database_path")
@@ -57,10 +62,63 @@ def output_directory() -> Path:
     return path
 
 def write_settings(settings: dict, target_path: Path | None = None) -> None:
+    if not isinstance(settings, dict):
+        raise TypeError("Settings must be a JSON object.")
     destination = Path(target_path).expanduser() if target_path else current_settings_path()
     destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=destination.parent, delete=False) as temporary:
+            temporary_path = Path(temporary.name)
+            json.dump(settings, temporary, indent=2)
+            temporary.write("\n")
+            temporary.flush()
+            os.fsync(temporary.fileno())
+        os.replace(temporary_path, destination)
+    finally:
+        if temporary_path and temporary_path.exists():
+            temporary_path.unlink()
     if target_path:
-        SETTINGS_LOCATION_PATH.write_text(
-            json.dumps({"settings_path": str(destination)}, indent=2), encoding="utf-8"
-        )
+        _atomic_json_write(SETTINGS_LOCATION_PATH, {"settings_path": str(destination)})
+
+
+def _atomic_json_write(destination: Path, value: dict) -> None:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=destination.parent, delete=False) as temporary:
+            temporary_path = Path(temporary.name)
+            json.dump(value, temporary, indent=2)
+            temporary.write("\n")
+            temporary.flush()
+            os.fsync(temporary.fileno())
+        os.replace(temporary_path, destination)
+    finally:
+        if temporary_path and temporary_path.exists():
+            temporary_path.unlink()
+
+
+def validated_settings(settings: dict | None = None) -> dict:
+    """Return a copy with safe values for settings consumed by core services."""
+    result = dict(settings if settings is not None else read_settings())
+    model = result.get("gemini_model")
+    if not isinstance(model, str) or not model.strip():
+        result["gemini_model"] = "gemini-3.8-flash"
+    attempts = result.get("gemini_attempts_per_key", 2)
+    try:
+        result["gemini_attempts_per_key"] = max(1, min(10, int(attempts)))
+    except (TypeError, ValueError, OverflowError):
+        result["gemini_attempts_per_key"] = 2
+    for key in ("database_path", "output_directory", "resume_template", "gmail_oauth_client_file"):
+        value = result.get(key)
+        if value is not None and not isinstance(value, str):
+            result.pop(key)
+    filename = result.get("resume_filename", "{name} - {role}")
+    if not isinstance(filename, str) or not filename.strip():
+        result["resume_filename"] = "{name} - {role}"
+    else:
+        try:
+            filename.format(name="Candidate", role="Role", company="Company")
+        except (KeyError, IndexError, ValueError):
+            result["resume_filename"] = "{name} - {role}"
+    return result

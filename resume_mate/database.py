@@ -1,5 +1,7 @@
 """Database engine and session factory, kept separate from model definitions."""
 from pathlib import Path
+from alembic import command
+from alembic.config import Config
 from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.orm import sessionmaker
 from .models import ApplicationQuestion, Base, Draft, EmailDraft, Job
@@ -11,13 +13,18 @@ engine = create_engine(f"sqlite:///{database_path()}")
 Session = sessionmaker(engine, expire_on_commit=False)
 
 def initialize_database() -> None:
-    Base.metadata.create_all(engine)
-    columns = {column["name"] for column in inspect(engine).get_columns("email_drafts")}
-    with engine.begin() as connection:
-        if "job_role" not in columns:
-            connection.execute(text("ALTER TABLE email_drafts ADD COLUMN job_role VARCHAR(300) NOT NULL DEFAULT ''"))
-        if "job_company" not in columns:
-            connection.execute(text("ALTER TABLE email_drafts ADD COLUMN job_company VARCHAR(300) NOT NULL DEFAULT ''"))
+    with engine.connect() as connection:
+        tracked = inspect(connection).has_table("alembic_version")
+        existing_tables = set(inspect(connection).get_table_names())
+    if not tracked:
+        Base.metadata.create_all(engine)
+        columns = {column["name"] for column in inspect(engine).get_columns("email_drafts")}
+        with engine.begin() as connection:
+            if "job_role" not in columns:
+                connection.execute(text("ALTER TABLE email_drafts ADD COLUMN job_role VARCHAR(300) NOT NULL DEFAULT ''"))
+            if "job_company" not in columns:
+                connection.execute(text("ALTER TABLE email_drafts ADD COLUMN job_company VARCHAR(300) NOT NULL DEFAULT ''"))
+    _run_migrations("head" if not existing_tables else "0001_current_schema")
     with Session.begin() as session:
         for job in session.scalars(select(Job).where(Job.stage == "Processing")):
             job.stage = "Queue"
@@ -25,3 +32,15 @@ def initialize_database() -> None:
             if not job.application_questions:
                 job.application_questions.append(ApplicationQuestion(position=0, question=job.questions, answer=""))
                 job.questions = ""
+
+
+def _run_migrations(initial_revision: str) -> None:
+    """Bootstrap existing databases at the current baseline, then apply revisions."""
+    config = Config(str(Path(__file__).resolve().parent.parent / "alembic.ini"))
+    config.set_main_option("script_location", str(Path(__file__).resolve().parent.parent / "migrations"))
+    config.set_main_option("sqlalchemy.url", engine.url.render_as_string(hide_password=False).replace("%", "%%"))
+    with engine.connect() as connection:
+        has_version_table = inspect(connection).has_table("alembic_version")
+    if not has_version_table:
+        command.stamp(config, initial_revision)
+    command.upgrade(config, "head")

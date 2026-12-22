@@ -4,7 +4,7 @@ import time
 import urllib.error
 import urllib.request
 from ..credentials import KeyStore
-from ...settings import read_settings
+from ...settings import validated_settings
 from .knowledge_base import format_questions, read_facts
 from ..generation.schema import GEMINI_SCHEMA, parse_and_validate
 from ..generation.prompt_templates import GENERATION_PROMPT, REGENERATION_PROMPT
@@ -12,7 +12,7 @@ from ..generation.prompt_templates import GENERATION_PROMPT, REGENERATION_PROMPT
 def generate_draft(job, instruction="", progress_callback=None):
     keys=KeyStore.list_keys()
     if not keys:raise RuntimeError("Add at least one Gemini API key in Settings before processing.")
-    settings = read_settings()
+    settings = validated_settings()
     values = {
         "role": job.role,
         "company": job.company,
@@ -29,7 +29,7 @@ def generate_draft(job, instruction="", progress_callback=None):
     values["generation_prompt"] = _render_template(generation_template, values)
     prompt = _render_template(template, values)
     model=settings.get("gemini_model","gemini-3.8-flash")
-    attempts_per_key = max(1, min(10, int(settings.get("gemini_attempts_per_key", 2))))
+    attempts_per_key = settings["gemini_attempts_per_key"]
     attempt_errors = []
     for attempt in range(len(keys) * attempts_per_key):
         key_number = attempt % len(keys) + 1

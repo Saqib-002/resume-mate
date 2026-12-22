@@ -72,37 +72,38 @@ class EmailDraftsPage(QWidget):
     def send_draft(self, draft_id):
         if QMessageBox.question(self, "Send email", "Send this email now from your connected Google account?") != QMessageBox.Yes:
             return
-        from ...services.gmail.client import GmailClient
-        try:
-            with Session() as session:
-                draft = session.get(EmailDraft, draft_id)
-                if draft is None:
-                    return
-                gmail_id = draft.gmail_draft_id
-            GmailClient.send_draft(gmail_id)
-            with Session.begin() as session:
-                draft = session.get(EmailDraft, draft_id)
-                draft.status = "Sent"
-                draft.gmail_draft_id = ""
-        except Exception as exc:
-            QMessageBox.critical(self, "Send failed", str(exc))
-            return
-        self.refresh()
+        self._start_gmail_action("send", draft_id)
 
     def delete_draft(self, draft_id):
-        from ...services.gmail.client import GmailClient
-        try:
-            with Session() as session:
-                draft = session.get(EmailDraft, draft_id)
-                if draft is None:
-                    return
-                gmail_id = draft.gmail_draft_id
-            if gmail_id:
-                GmailClient.delete_draft(gmail_id)
-            with Session.begin() as session:
-                session.delete(session.get(EmailDraft, draft_id))
-        except Exception as exc:
-            QMessageBox.critical(self, "Delete failed", str(exc))
+        if QMessageBox.question(
+            self,
+            "Delete email draft",
+            "Delete this email draft from Resume Mate and Gmail?",
+        ) != QMessageBox.Yes:
+            return
+        self._start_gmail_action("delete", draft_id)
+
+    def _start_gmail_action(self, action, draft_id):
+        with Session() as session:
+            draft = session.get(EmailDraft, draft_id)
+            if draft is None:
+                return
+            gmail_id = draft.gmail_draft_id
+        from ...services.gmail.worker import GmailActionWorker
+        worker = GmailActionWorker(action, draft_id, gmail_id)
+        worker.completed.connect(self._gmail_action_finished)
+        self._gmail_workers = getattr(self, "_gmail_workers", [])
+        self._gmail_workers.append(worker)
+        worker.finished.connect(lambda current=worker: self._release_worker(current))
+        worker.start()
+
+    def _release_worker(self, worker):
+        if worker in self._gmail_workers:
+            self._gmail_workers.remove(worker)
+
+    def _gmail_action_finished(self, action, success, message):
+        if not success:
+            QMessageBox.critical(self, f"{action.title()} failed", message)
             return
         self.refresh()
 

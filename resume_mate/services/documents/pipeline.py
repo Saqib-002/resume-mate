@@ -5,7 +5,7 @@ from pathlib import Path
 from .html_word import html_to_word
 from .resume_word import build_resume
 from ..generation.schema import parse_and_validate
-from ...settings import output_directory
+from ...settings import output_directory, validated_settings
 
 def safe_name(value):
     cleaned=re.sub(r"[^\w .-]+","_",value).strip(" .")
@@ -14,8 +14,7 @@ def safe_name(value):
 def build_documents(job,data):
     root=output_directory()/f"{safe_name(job.company)} - {safe_name(job.role)}"/datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     root.mkdir(parents=True,exist_ok=True)
-    from ...settings import read_settings
-    settings = read_settings()
+    settings = validated_settings()
     filename = settings.get("resume_filename", "{name} - {role}")
     filename = filename.format(name=settings.get("resume_name", "Saqib Ali Shah"), role=job.role, company=job.company)
     resume_path=root/f"{safe_name(filename)}.docx";build_resume(resume_path,data)

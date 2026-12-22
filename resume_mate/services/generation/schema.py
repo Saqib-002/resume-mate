@@ -59,10 +59,29 @@ def parse_and_validate(text):
     missing = [key for key in GEMINI_SCHEMA["required"] if key not in data]
     if missing:
         raise ValueError("Gemini response is missing required fields: " + ", ".join(missing))
-    for key in ("education", "experience", "projects", "certifications", "skills", "application_answers"):
-        if not isinstance(data[key], list):
-            raise ValueError(f"Gemini field '{key}' must be an array.")
-    for key in ("summary", "target_role", "cover_letter_html"):
-        if not isinstance(data[key], str):
-            raise ValueError(f"Gemini field '{key}' must be text.")
+    _validate_value(data, GEMINI_SCHEMA, "response")
     return data
+
+
+def _validate_value(value, schema, path):
+    kind = schema["type"]
+    if kind == "STRING":
+        valid = isinstance(value, str)
+    elif kind == "ARRAY":
+        valid = isinstance(value, list)
+        if valid:
+            for index, item in enumerate(value):
+                _validate_value(item, schema["items"], f"{path}[{index}]")
+    elif kind == "OBJECT":
+        valid = isinstance(value, dict)
+        if valid:
+            missing = [name for name in schema.get("required", []) if name not in value]
+            if missing:
+                raise ValueError(f"Gemini field '{path}' is missing required fields: " + ", ".join(missing))
+            for name, child_schema in schema.get("properties", {}).items():
+                if name in value:
+                    _validate_value(value[name], child_schema, f"{path}.{name}")
+    else:
+        raise ValueError(f"Unsupported schema type '{kind}' at {path}.")
+    if not valid:
+        raise ValueError(f"Gemini field '{path}' must be {kind.lower()}.")

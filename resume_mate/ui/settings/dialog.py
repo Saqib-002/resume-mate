@@ -3,7 +3,7 @@ from PySide6.QtCore import QSize, QThread, Signal, Qt
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QFormLayout, QTabWidget, QWidget, QFileDialog, QPlainTextEdit, QToolButton, QComboBox, QSpinBox
 from ...services.credentials import KeyStore
-from ...settings import current_settings_path, database_path, output_directory, read_settings, write_settings
+from ...settings import current_settings_path, database_path, output_directory, read_settings, validated_settings, write_settings
 from ...services.generation.prompt_templates import GENERATION_PROMPT, REGENERATION_PROMPT, AVAILABLE_PLACEHOLDERS
 from ...services.gemini.knowledge_base import KNOWLEDGE_BASE_DIR
 from ...services.documents.resume_word import ensure_resume_template
@@ -38,7 +38,7 @@ class SettingsDialog(QDialog):
         form.addRow("Gemini model",self.model)
         self.attempts = QSpinBox()
         self.attempts.setRange(1, 10)
-        self.attempts.setValue(int(settings.get("gemini_attempts_per_key", 2)))
+        self.attempts.setValue(validated_settings(settings)["gemini_attempts_per_key"])
         self.attempts.setToolTip("Number of times each enabled API key can be tried for one generation.")
         form.addRow("Attempts per key", self.attempts)
         self.theme=QComboBox();self.theme.addItems(["System","Light","Dark"]);self.theme.setCurrentText(read_settings().get("theme","System"));form.addRow("App theme",self.theme)
@@ -270,6 +270,10 @@ class SettingsDialog(QDialog):
         settings["gmail_oauth_client_file"] = self.gmail_client_file.text().strip()
         settings["generation_prompt"] = self.generation_prompt.toPlainText()
         settings["regeneration_prompt"] = self.regeneration_prompt.toPlainText()
+        settings = validated_settings(settings)
+        if not settings.get("database_path", "").strip() or not settings.get("output_directory", "").strip():
+            QMessageBox.warning(self, "Invalid settings", "Choose both a database file path and a generated files folder.")
+            return
         if not self.settings_path.text().strip():
             QMessageBox.warning(self, "Settings path required", "Choose a path for the settings JSON file.")
             return
@@ -322,13 +326,18 @@ class SettingsDialog(QDialog):
         )
         if answer != QMessageBox.Yes:
             return
-        from ...services.gmail.client import GmailClient
-        try:
-            GmailClient.disconnect()
-        except Exception as exc:
-            QMessageBox.warning(self, "Disconnect warning", str(exc))
-        self.gmail_status.setText("Not connected")
         self.disconnect_gmail_button.setEnabled(False)
+        self.gmail_status.setText("Disconnecting…")
+        from ...services.gmail.worker import GmailActionWorker
+        self.gmail_worker = GmailActionWorker("disconnect")
+        self.gmail_worker.completed.connect(self.gmail_disconnect_finished)
+        self.gmail_worker.start()
+
+    def gmail_disconnect_finished(self, _action, success, message):
+        self.gmail_status.setText("Not connected" if success else "Disconnect failed")
+        self.disconnect_gmail_button.setEnabled(not success)
+        if not success:
+            QMessageBox.warning(self, "Disconnect failed", message)
     def download_template_copy(self):
         source = ensure_resume_template(self.template_path.text().strip())
         destination, _ = QFileDialog.getSaveFileName(
