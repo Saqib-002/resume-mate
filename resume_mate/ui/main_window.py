@@ -1,13 +1,14 @@
 from datetime import date, datetime, time
-from PySide6.QtWidgets import QComboBox,QDateEdit,QDialog,QDialogButtonBox,QFileDialog,QHBoxLayout,QLabel,QMainWindow,QMessageBox,QPlainTextEdit,QPushButton,QStackedWidget,QVBoxLayout,QWidget,QButtonGroup,QToolButton,QHeaderView
+from PySide6.QtWidgets import QComboBox,QDateEdit,QDialog,QDialogButtonBox,QFileDialog,QHBoxLayout,QLabel,QMainWindow,QMessageBox,QPlainTextEdit,QPushButton,QStackedWidget,QVBoxLayout,QWidget,QButtonGroup,QToolButton,QHeaderView,QInputDialog,QProgressDialog
 from PySide6.QtCore import QDate,QSize,Qt
 from PySide6.QtGui import QIcon
 from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
-from ..database import ApplicationQuestion,Draft,EmailDraft,Job,Session
+from ..database import ApplicationQuestion,Draft,Job,Session
 from ..services.exports.excel import export_jobs
 from ..services.processing.worker import JobWorker
+from ..services.gmail.worker import EmailDraftWorker
 from ..settings import read_settings
 from .drafts.viewer import DraftViewer
 from .jobs.dialog import JobDialog
@@ -122,7 +123,7 @@ class MainWindow(QMainWindow):
                 vals=[job.id,job.role,job.company,job.email,job.job_status,len(job.drafts),job.created_at.strftime("%Y-%m-%d")]
                 for col,value in enumerate(vals):self.jobs_table.setItem(row,col,QTableWidgetItem(str(value)))
                 cell=QWidget();cell_layout=QHBoxLayout(cell);cell_layout.setContentsMargins(2,0,2,0);cell_layout.setSpacing(2)
-                for icon_file,tip,handler in [(f"edit-{self.icon_variant}.svg","Edit job",self.edit_job),("play.svg","Queue / retry",self.process_selected),(f"draft-{self.icon_variant}.svg","View drafts",self.view_drafts),(f"repeat-{self.icon_variant}.svg","Regenerate draft",self.regenerate),("email.svg","Create Gmail draft",self.create_email_draft),("delete.svg","Delete job",self.delete_job)]:
+                for icon_file,tip,handler in [(f"edit-{self.icon_variant}.svg","Edit job",self.edit_job),("play.svg","Queue / retry",self.process_selected),(f"draft-{self.icon_variant}.svg","View drafts",self.view_drafts),(f"repeat-{self.icon_variant}.svg","Regenerate draft",self.regenerate),("email.svg","Create Gmail draft",self.create_email_draft),("gmail.svg","View email drafts",self.show_email_drafts),("delete.svg","Delete job",self.delete_job)]:
                     button=QToolButton()
                     button.setStyleSheet("QToolButton { font-size: 18px; padding: 0px; min-width: 28px; min-height: 28px; }")
                     button.setIcon(QIcon(str(self.assets / icon_file)))
@@ -252,7 +253,6 @@ class MainWindow(QMainWindow):
         if not job.drafts:QMessageBox.information(self,"Drafts","No saved drafts for this job yet.");return
         DraftViewer(self,job_id,self.refresh).exec()
     def create_email_draft(self):
-        import json
         job_id = self.selected_id()
         if job_id is None:
             return
@@ -261,32 +261,38 @@ class MainWindow(QMainWindow):
             if not job.email:
                 QMessageBox.warning(self, "Recipient required", "Edit the job and add the recipient email first.")
                 return
-            latest = max(job.drafts, key=lambda draft: draft.version) if job.drafts else None
-            if latest is None:
+            drafts = sorted(job.drafts, key=lambda draft: draft.version)
+            if not drafts:
                 QMessageBox.information(self, "Draft required", "Generate a resume and cover letter before creating an email.")
                 return
-            try:
-                package = json.loads(latest.content)
-                response = package["response"]
-                resume_path = package["files"]["resume"]
-                body = response["cover_letter_html"]
-            except (ValueError, KeyError, TypeError) as exc:
-                QMessageBox.warning(self, "Generated files unavailable", f"The selected draft is missing email content or resume file information: {exc}")
+            version_labels = [f"Version {draft.version} | {draft.created_at:%Y-%m-%d %H:%M}" for draft in drafts]
+            selected, accepted = QInputDialog.getItem(self, "Choose generated version", "Use this saved draft version:", version_labels, len(version_labels) - 1, False)
+            if not accepted:
                 return
-            subject = f"Application for {job.role} - Saqib Ali Shah"
+            generated_content = drafts[version_labels.index(selected)].content
             recipient = job.email
             company = job.company
-        from ..services.gmail.client import GmailClient
-        try:
-            gmail_id = GmailClient.create_draft(recipient, subject, body, resume_path)
-        except Exception as exc:
-            QMessageBox.critical(self, "Could not create Gmail draft", str(exc))
+            role = job.role
+        self.email_progress = QProgressDialog("Preparing Gmail draft…", "", 0, 0, self)
+        self.email_progress.setWindowTitle("Creating email draft")
+        self.email_progress.setCancelButton(None)
+        self.email_progress.setWindowModality(Qt.WindowModal)
+        self.email_progress.setMinimumDuration(0)
+        self.email_worker = EmailDraftWorker(job_id, role, company, recipient, generated_content)
+        self.email_worker.progress.connect(self.email_progress.setLabelText)
+        self.email_worker.completed.connect(self.on_email_draft_created)
+        self.email_worker.start()
+    def on_email_draft_created(self, success, result):
+        self.email_progress.close()
+        if not success:
+            QMessageBox.critical(self, "Could not create Gmail draft", result)
             return
-        with Session.begin() as session:
-            session.add(EmailDraft(job_id=job_id, recipient=recipient, subject=subject, body_html=body, resume_path=resume_path, gmail_draft_id=gmail_id, status="Gmail draft"))
         self.email_page.refresh()
         self.page_stack.setCurrentIndex(1)
-        QMessageBox.information(self, "Email draft created", f"Gmail draft created for {company}. Review it in the Email drafts page.")
+        QMessageBox.information(self, "Email draft created", f"Gmail draft created for {result}. Review it in the Email drafts page.")
+    def show_email_drafts(self):
+        self.page_stack.setCurrentIndex(1)
+        self.email_page.filter_status.setCurrentText("All statuses")
     def export(self):
         path,_=QFileDialog.getSaveFileName(self,"Export jobs to Excel","jobs.xlsx","Excel workbook (*.xlsx)")
         if path:export_jobs(path);QMessageBox.information(self,"Export","Excel export saved.")

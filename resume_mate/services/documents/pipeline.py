@@ -14,7 +14,11 @@ def safe_name(value):
 def build_documents(job,data):
     root=output_directory()/f"{safe_name(job.company)} - {safe_name(job.role)}"/datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     root.mkdir(parents=True,exist_ok=True)
-    resume_path=root/"Resume.docx";build_resume(resume_path,data)
+    from ...settings import read_settings
+    settings = read_settings()
+    filename = settings.get("resume_filename", "{name} - {role}")
+    filename = filename.format(name=settings.get("resume_name", "Saqib Ali Shah"), role=job.role, company=job.company)
+    resume_path=root/f"{safe_name(filename)}.docx";build_resume(resume_path,data)
     cover_path=None
     if job.cover_letter=="Yes" and data["cover_letter_html"].strip():
         cover_path=root/"Cover Letter.docx";html_to_word(cover_path,data["cover_letter_html"])

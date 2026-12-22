@@ -48,6 +48,6 @@ Generation and regeneration prompt templates can be edited in **Settings -> Prom
 
 ## Gmail email draft stage
 
-The Jobs table has a **Create Gmail draft** action for a processed job. It uses the latest generated cover-letter HTML as the email body and attaches that version's generated resume. Email drafts appear on the **Email drafts** page, where you can send or delete them. Sending requires explicit confirmation in the UI.
+The Jobs table has a **Create Gmail draft** action for a processed job. It uses the latest generated cover-letter HTML as the email body and attaches that version's generated resume as a PDF. Email drafts appear on the **Email drafts** page, where row actions let you send, delete, inspect the email, or view its related job. Sent emails remain visible in the page's status filter. Sending requires explicit confirmation in the UI. PDF conversion uses `docx2pdf` and requires Microsoft Word on Windows.
 
 To connect Gmail, create an OAuth client in Google Cloud as a **Desktop app**, enable the Gmail API, download the client JSON, then choose it in **Settings -> Gmail** and click **Connect Google account**. Complete Google's sign-in/consent flow in the opened browser. The OAuth token is kept in `%USERPROFILE%\\.resume-mate\\gmail_token.json`; OAuth client JSON and token files are ignored by Git. Install new dependencies after pulling this feature with `python -m pip install -r requirements.txt`.

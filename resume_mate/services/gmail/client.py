@@ -77,7 +77,8 @@ class GmailClient:
         message.add_alternative(body_html, subtype="html")
         file_path = Path(resume_path)
         if file_path.is_file():
-            message.add_attachment(file_path.read_bytes(), maintype="application", subtype="vnd.openxmlformats-officedocument.wordprocessingml.document", filename=file_path.name)
+            subtype = "pdf" if file_path.suffix.lower() == ".pdf" else "vnd.openxmlformats-officedocument.wordprocessingml.document"
+            message.add_attachment(file_path.read_bytes(), maintype="application", subtype=subtype, filename=file_path.name)
         raw = base64.urlsafe_b64encode(message.as_bytes()).decode("ascii")
         return cls.service().users().drafts().create(userId="me", body={"message": {"raw": raw}}).execute()["id"]
 
