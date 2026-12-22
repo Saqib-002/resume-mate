@@ -112,12 +112,16 @@ class EmailDraftsPage(QWidget):
             if draft is None:
                 QMessageBox.information(self, "Email", "This email draft no longer exists.")
                 return
-            subject, recipient, body, status = draft.subject, draft.recipient, draft.body_html, draft.status
+            subject, recipient, body, status, resume_path = draft.subject, draft.recipient, draft.body_html, draft.status, draft.resume_path
         box = QMessageBox(self)
         box.setWindowTitle("Email")
         box.setTextFormat(Qt.RichText)
         box.setText(f"<b>To:</b> {recipient}<br><b>Subject:</b> {subject}<br><b>Status:</b> {status}<hr>{body}")
+        open_resume = box.addButton("Open attached PDF", QMessageBox.ActionRole)
         box.exec()
+        if box.clickedButton() is open_resume:
+            from .file_actions import open_generated_file
+            open_generated_file(self, resume_path, "PDF resume")
 
     def view_job(self, draft_id):
         from ...database import Job
@@ -128,9 +132,29 @@ class EmailDraftsPage(QWidget):
                 return
             job = session.get(Job, draft.job_id) if draft.job_id else None
             if job:
-                details = f"Role: {job.role}\nCompany: {job.company}\nEmail: {job.email}\nJob status: {job.job_status}\n\nJob description:\n{job.description}"
+                details = f"Role: {job.role}\nCompany: {job.company}\nEmail: {job.email}\nJob status: {job.job_status}\nCreated: {job.created_at:%Y-%m-%d %H:%M}\n\nJob description:\n{job.description}"
+                with Session() as draft_session:
+                    from ...database import Draft
+                    latest = draft_session.scalar(select(Draft).where(Draft.job_id == job.id).order_by(Draft.version.desc()).limit(1))
+                    resume_path = ""
+                    if latest:
+                        import json
+                        try:
+                            resume_path = json.loads(latest.content).get("files", {}).get("resume", "")
+                        except (ValueError, TypeError):
+                            resume_path = ""
             elif draft.job_role or draft.job_company:
                 details = f"Role: {draft.job_role}\nCompany: {draft.job_company}\nRecipient: {draft.recipient}\n\nThe original job record has been deleted."
+                resume_path = draft.resume_path
             else:
                 details = "This email's job record no longer exists and no job details were saved with the email."
-        QMessageBox.information(self, "Related job", details)
+                resume_path = draft.resume_path
+        box = QMessageBox(self)
+        box.setWindowTitle("Related job")
+        box.setText(details)
+        open_resume = box.addButton("Open generated resume in Word", QMessageBox.ActionRole)
+        box.addButton(QMessageBox.Close)
+        box.exec()
+        if box.clickedButton() is open_resume:
+            from .file_actions import open_generated_file
+            open_generated_file(self, resume_path, "generated resume")
