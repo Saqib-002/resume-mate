@@ -7,6 +7,7 @@ from docx import Document
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from ...database import Draft,Job,Session
+from ...settings import resolve_generated_path
 
 class DraftViewer(QDialog):
     def __init__(self,parent,job_id,on_change=None):
@@ -55,9 +56,9 @@ class DraftViewer(QDialog):
             self.open_resume_button.setEnabled(False)
             self.open_cover_button.setEnabled(False)
     def open_file(self, key):
-        path = self.files.get(key)
-        if path and Path(path).is_file():
-            QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+        path = resolve_generated_path(self.files.get(key))
+        if path and path.is_file():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.resolve())))
         elif path:
             QMessageBox.warning(self, "Generated document missing", f"Could not find this file:\n{path}")
     def delete_version(self):
@@ -73,7 +74,9 @@ class DraftViewer(QDialog):
             for path_value in files.values():
                 if not path_value:
                     continue
-                path = Path(path_value)
+                path = resolve_generated_path(path_value)
+                if path is None:
+                    continue
                 try:
                     if path.is_file():
                         path.unlink()

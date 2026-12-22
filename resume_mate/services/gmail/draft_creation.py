@@ -1,6 +1,7 @@
 """Create and persist a Gmail application draft from a saved generation."""
 import json
 from ...database import EmailDraft, Session
+from ...settings import resolve_generated_path
 from ..documents.pdf import resume_pdf_path
 from .client import GmailClient
 
@@ -8,7 +9,9 @@ from .client import GmailClient
 def create_application_draft(job_id, role, company, recipient, generated_content, progress):
     package = json.loads(generated_content)
     response = package["response"]
-    resume_path = package["files"]["resume"]
+    resume_path = resolve_generated_path(package["files"]["resume"])
+    if resume_path is None or not resume_path.is_file():
+        raise FileNotFoundError(f"Could not find the generated resume file: {resume_path or '(no file path saved)'}")
     body = response["cover_letter_html"]
     subject = f"Application for {role} - Saqib Ali Shah"
     progress.emit("Converting resume to PDF…")

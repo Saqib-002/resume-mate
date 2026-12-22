@@ -1,4 +1,5 @@
 from pathlib import Path
+import json
 from PySide6.QtCore import QSize, QThread, Signal, Qt
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QFormLayout, QTabWidget, QWidget, QFileDialog, QPlainTextEdit, QToolButton, QComboBox, QSpinBox
@@ -262,6 +263,7 @@ class SettingsDialog(QDialog):
         if QMessageBox.question(self,"Remove key",f"Remove {label}?")==QMessageBox.Yes:KeyStore.remove(label);self.reload()
     def save(self):
         settings=read_settings()
+        previous_output_directory = Path(settings.get("output_directory", str(output_directory()))).expanduser()
         settings["gemini_model"]=self.model.currentText().strip() or "gemini-3.8-flash"
         settings["gemini_attempts_per_key"] = self.attempts.value()
         settings["theme"]=self.theme.currentText()
@@ -279,6 +281,9 @@ class SettingsDialog(QDialog):
         if not self.settings_path.text().strip():
             QMessageBox.warning(self, "Settings path required", "Choose a path for the settings JSON file.")
             return
+        next_output_directory = Path(settings["output_directory"]).expanduser()
+        if previous_output_directory != next_output_directory:
+            self._relocate_saved_document_paths(previous_output_directory, next_output_directory)
         write_settings(settings, Path(self.settings_path.text().strip()))
         from ... import database
         try:
@@ -294,6 +299,50 @@ class SettingsDialog(QDialog):
             window.refresh()
             window.email_page.refresh()
         self.accept()
+
+    @staticmethod
+    def _relocate_saved_document_paths(previous_root, next_root):
+        """Convert paths in saved drafts when generated files moved with storage."""
+        from ...database import Draft, EmailDraft, Session
+        from ...settings import resolve_generated_path
+        previous_root = previous_root.resolve()
+        next_root = next_root.resolve()
+
+        def relocated(value):
+            if not value:
+                return value
+            path = Path(value).expanduser()
+            if not path.is_absolute():
+                return value
+            try:
+                relative = path.relative_to(previous_root)
+            except ValueError:
+                return value
+            candidate = next_root / relative
+            if candidate.is_file():
+                return relative.as_posix()
+            # Older settings may already point at the moved folder while draft
+            # paths still refer to the previous location.
+            resolved = resolve_generated_path(value)
+            return resolved.relative_to(next_root).as_posix() if resolved and resolved.is_file() and resolved.is_relative_to(next_root) else value
+
+        with Session.begin() as session:
+            for draft in session.query(Draft).all():
+                try:
+                    package = json.loads(draft.content)
+                except (ValueError, TypeError):
+                    continue
+                files = package.get("files", {})
+                changed = False
+                for key, value in list(files.items()):
+                    replacement = relocated(value)
+                    if replacement != value:
+                        files[key] = replacement
+                        changed = True
+                if changed:
+                    draft.content = json.dumps(package, ensure_ascii=False)
+            for email_draft in session.query(EmailDraft).all():
+                email_draft.resume_path = relocated(email_draft.resume_path)
     def browse_file(self,field,file_filter="SQLite database (*.sqlite3 *.db)"):
         path,_=QFileDialog.getOpenFileName(self,"Choose file",field.text(),file_filter)
         if path:field.setText(path)

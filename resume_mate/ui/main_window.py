@@ -273,6 +273,21 @@ class MainWindow(QMainWindow):
             recipient = job.email
             company = job.company
             role = job.role
+        # Older drafts contain absolute paths from before the output folder was
+        # moved. Normalize any paths that can be found under the current folder
+        # before handing the package to the Gmail worker.
+        import json
+        from ..settings import resolve_generated_path
+        try:
+            package = json.loads(generated_content)
+            files = package.get("files", {})
+            for key, saved_path in list(files.items()):
+                resolved = resolve_generated_path(saved_path)
+                if resolved and resolved.is_file():
+                    files[key] = str(resolved)
+            generated_content = json.dumps(package, ensure_ascii=False)
+        except (ValueError, TypeError):
+            pass
         self.email_progress = QProgressDialog("Preparing Gmail draft…", "", 0, 0, self)
         self.email_progress.setWindowTitle("Creating email draft")
         self.email_progress.setCancelButton(None)

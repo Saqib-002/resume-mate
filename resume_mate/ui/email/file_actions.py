@@ -3,10 +3,11 @@ from pathlib import Path
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QMessageBox
+from ...settings import resolve_generated_path
 
 
 def open_generated_file(parent, path, description):
-    file_path = Path(path) if path else None
+    file_path = resolve_generated_path(path)
     if file_path and description == "PDF resume" and file_path.suffix.lower() == ".docx":
         try:
             from ...services.documents.pdf import resume_pdf_path

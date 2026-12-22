@@ -61,6 +61,39 @@ def output_directory() -> Path:
     path.mkdir(parents=True, exist_ok=True)
     return path
 
+
+def resolve_generated_path(value: str | Path | None) -> Path | None:
+    """Resolve current and legacy generated document paths."""
+    if not value:
+        return None
+    path = Path(value).expanduser()
+    if path.is_absolute():
+        if path.is_file():
+            return path
+        current_root = output_directory().resolve()
+        # Recover legacy absolute paths after an output directory was moved,
+        # even when its former location was never recorded in settings.
+        parts = path.parts
+        for index, part in enumerate(parts):
+            if part.casefold() == current_root.name.casefold() and index + 1 < len(parts):
+                candidate = current_root.joinpath(*parts[index + 1:])
+                if candidate.is_file():
+                    return candidate
+        # Older drafts stored absolute paths. If their directory tree moved with
+        # the output folder, retain the path relative to that folder.
+        old_root_value = read_settings().get("previous_output_directory")
+        old_root = Path(old_root_value).expanduser() if old_root_value else None
+        if old_root is not None and old_root.is_absolute():
+            try:
+                relative = path.relative_to(old_root)
+                candidate = output_directory() / relative
+                if candidate.is_file():
+                    return candidate
+            except ValueError:
+                pass
+        return path
+    return output_directory() / path
+
 def write_settings(settings: dict, target_path: Path | None = None) -> None:
     if not isinstance(settings, dict):
         raise TypeError("Settings must be a JSON object.")
