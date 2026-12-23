@@ -115,6 +115,9 @@ class SettingsDialog(QDialog):
         style_layout.addWidget(QLabel("Italic"), 0, 2)
         style_layout.addWidget(QLabel("Underline"), 0, 3)
         style_layout.addWidget(QLabel("Font size"), 0, 4)
+        style_layout.addWidget(QLabel("Line height"), 0, 5)
+        style_layout.addWidget(QLabel("Space before (pt)"), 0, 6)
+        style_layout.addWidget(QLabel("Space after (pt)"), 0, 7)
         style_fields = [
             ("contact_number", "Contact number"), ("contact_email", "Email"),
             ("contact_portfolio", "Portfolio link"), ("contact_github", "GitHub link"),
@@ -137,19 +140,29 @@ class SettingsDialog(QDialog):
             "skill_category": {"bold": True},
         }
         for row_index, (key, label) in enumerate(style_fields, 1):
-            bold = QCheckBox(); italic = QCheckBox(); underline = QCheckBox(); size = QComboBox()
+            bold = QCheckBox(); italic = QCheckBox(); underline = QCheckBox(); size = QComboBox(); line_height = QComboBox()
+            space_before = QComboBox(); space_after = QComboBox()
             size.addItems(["8", "9", "10", "11", "12", "13", "14", "16", "18", "20", "24", "28", "32"])
+            line_height.addItems(["0.8", "0.9", "1.0", "1.15", "1.25", "1.5", "1.75", "2.0"])
+            spacing_values = ["0", "2", "4", "6", "8", "10", "12", "16", "20", "24"]
+            space_before.addItems(spacing_values); space_after.addItems(spacing_values)
             field_style = {**style_defaults.get(key, {}), **resume_styles.get(key, {})}
             bold.setChecked(bool(field_style.get("bold", False)))
             italic.setChecked(bool(field_style.get("italic", False)))
             underline.setChecked(bool(field_style.get("underline", False)))
             size.setCurrentText(str(field_style.get("size", 12)))
+            line_height.setCurrentText(str(field_style.get("line_height", 1.0)))
+            space_before.setCurrentText(str(field_style.get("space_before", 0)))
+            space_after.setCurrentText(str(field_style.get("space_after", 0)))
             style_layout.addWidget(QLabel(label), row_index, 0)
             style_layout.addWidget(bold, row_index, 1)
             style_layout.addWidget(italic, row_index, 2)
             style_layout.addWidget(underline, row_index, 3)
             style_layout.addWidget(size, row_index, 4)
-            self.resume_style_controls[key] = (bold, italic, underline, size)
+            style_layout.addWidget(line_height, row_index, 5)
+            style_layout.addWidget(space_before, row_index, 6)
+            style_layout.addWidget(space_after, row_index, 7)
+            self.resume_style_controls[key] = (bold, italic, underline, size, line_height, space_before, space_after)
         config_layout.addWidget(QLabel("Resume field styling")); config_layout.addWidget(style_box)
         ui_group=QWidget(); ui_form=QFormLayout(ui_group)
         self.theme=QComboBox(); self.theme.addItems(["System","Light","Dark"]); self.theme.setCurrentText(settings.get("theme","System"))
@@ -356,8 +369,8 @@ class SettingsDialog(QDialog):
         settings["github_link"] = self.github_link.text().strip()
         settings["linkedin_link"] = self.linkedin_link.text().strip()
         settings["resume_styles"] = {
-            key: {"bold": bold.isChecked(), "italic": italic.isChecked(), "underline": underline.isChecked(), "size": int(size.currentText())}
-            for key, (bold, italic, underline, size) in self.resume_style_controls.items()
+            key: {"bold": bold.isChecked(), "italic": italic.isChecked(), "underline": underline.isChecked(), "size": int(size.currentText()), "line_height": float(line_height.currentText()), "space_before": int(space_before.currentText()), "space_after": int(space_after.currentText())}
+            for key, (bold, italic, underline, size, line_height, space_before, space_after) in self.resume_style_controls.items()
         }
         settings["resume_template"]=self.template_path.text().strip()
         settings["gmail_oauth_client_file"] = self.gmail_client_file.text().strip()

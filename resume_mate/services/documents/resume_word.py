@@ -29,10 +29,14 @@ def _replace_placeholder(doc, token, lines):
     for paragraph in list(doc.paragraphs):
         if token not in paragraph.text: continue
         parent=paragraph._element.getparent(); index=parent.index(paragraph._element); parent.remove(paragraph._element)
-        for offset,(text,style,bold,italic) in enumerate(lines):
+        for offset,line in enumerate(lines):
+            text,style,bold,italic = line[:4]
             p=doc.add_paragraph(style=style)
             if isinstance(text, list):
-                for value, run_bold, run_italic, run_underline, run_size in text:
+                p.paragraph_format.line_spacing = text[0][5]
+                p.paragraph_format.space_before = Pt(text[0][6])
+                p.paragraph_format.space_after = Pt(text[0][7])
+                for value, run_bold, run_italic, run_underline, run_size, _run_line_height, _run_space_before, _run_space_after in text:
                     run = p.add_run(value)
                     run.bold = run_bold
                     run.italic = run_italic
@@ -74,6 +78,10 @@ def _replace_text_in_paragraph(paragraph, token, value, run_style=None):
             run.italic = run_style["italic"]
             run.underline = run_style["underline"]
             run.font.size = Pt(run_style["size"])
+            if paragraph.paragraph_format.line_spacing is None:
+                paragraph.paragraph_format.line_spacing = run_style["line_height"]
+                paragraph.paragraph_format.space_before = Pt(run_style["space_before"])
+                paragraph.paragraph_format.space_after = Pt(run_style["space_after"])
 
 def build_resume(path, data):
     settings=read_settings();template=Path(settings.get("resume_template",Path(__file__).resolve().parents[3]/"templates"/"resume_template.docx"))
@@ -87,10 +95,11 @@ def build_resume(path, data):
             "contact_github": {"underline": True}, "contact_linkedin": {"underline": True},
         }.get(key, {})
         return (bool(value.get("bold", default_bold)), bool(value.get("italic", default_italic)),
-                bool(value.get("underline", defaults.get("underline", False))), int(value.get("size", default_size)))
+                bool(value.get("underline", defaults.get("underline", False))), int(value.get("size", default_size)),
+                float(value.get("line_height", 1.0)), int(value.get("space_before", 0)), int(value.get("space_after", 0)))
     def styled_run(text, key, default_bold=False, default_italic=False, default_size=12):
-        bold, italic, underline, size = field_style(key, default_bold, default_italic, default_size)
-        return (text, bold, italic, underline, size)
+        bold, italic, underline, size, line_height, space_before, space_after = field_style(key, default_bold, default_italic, default_size)
+        return (text, bold, italic, underline, size, line_height, space_before, space_after)
     replacements = {
         "{{NAME}}": settings.get("resume_name", "Saqib Ali Shah"),
         "{{CONTACT_NUMBER}}": settings.get("contact_number", ""),
@@ -109,8 +118,8 @@ def build_resume(path, data):
                 }.get(token)
                 style = None
                 if style_key:
-                    bold, italic, underline, size = field_style(style_key)
-                    style = {"bold": bold, "italic": italic, "underline": underline, "size": size}
+                    bold, italic, underline, size, line_height, space_before, space_after = field_style(style_key)
+                    style = {"bold": bold, "italic": italic, "underline": underline, "size": size, "line_height": line_height, "space_before": space_before, "space_after": space_after}
                 _replace_text_in_paragraph(paragraph, token, value.strip(), style)
     target_role = data["target_role"]
     target_paragraph = next((p for p in doc.paragraphs if "{{TARGET_ROLE}}" in p.text), None)
