@@ -1,55 +1,149 @@
-# Resume Mate (local desktop app)
+# Resume Mate
 
-Resume Mate is a local PySide6 desktop app for job intake, queue processing, saved draft versions, and Excel export. It uses SQLite under `%USERPROFILE%\.resume-mate\resume_mate.sqlite3`; verified candidate Markdown facts live in `knowledge_base/` and are loaded from there for generation.
+Resume Mate is a Windows desktop app for organizing job applications and creating tailored resume and cover-letter drafts. It keeps job records and draft history locally, uses Gemini to generate structured content from your candidate facts, and builds Word documents from a template you control.
 
-## Run on Windows
+> **First version:** Resume Mate is currently run from Python. This repository does not include a packaged installer.
 
-1. Install Python 3.11 or newer.
-2. In PowerShell, from this folder run `py -m venv .venv`, then `.\.venv\Scripts\Activate.ps1`.
-3. Install packages with `python -m pip install -r requirements.txt`.
-4. Start with `python resume_mate.py` (or `python -m resume_mate`).
-5. Open **Settings** in the app, paste each Gemini API key, and choose **Add key**. Choose a model name if you want to change the default `gemini-2.5-flash`.
+## What you can do
 
-The main window has a compact top page bar for Jobs and Settings. The Jobs page contains the stage filter, date range, job table (including added date), and the job actions. Select a row to edit or delete it; double click also opens the job editor. Add any number of application question and answer pairs with **+ Add question**. Gemini is prompted to answer each question separately in the generated draft. Processed jobs can be viewed, exported individually as Word, regenerated with an instruction, and exported to Excel. Each regeneration creates another retained version. Delete a draft version from its draft viewer.
+- Track job roles, companies, descriptions, application status, recipient email, and application questions.
+- Queue jobs for Gemini generation and save multiple versions for each job.
+- Create a tailored resume, optional cover letter, and separate answers to application questions.
+- Customize the resume template and field formatting, then rebuild a saved resume from its stored response without another Gemini request.
+- Export job records to Excel.
+- Connect Gmail to create and send application drafts with the generated resume attached as a PDF.
 
-## Project structure
+## Requirements
 
-```text
-resume_mate/
-  models/                 Job, draft, and application-question records
-  services/
-    credentials.py        OS keychain access
-    gemini/               Gemini client and knowledge-base prompt context
-    processing/           Background job worker
-    exports/              Word and Excel output
-  ui/
-    jobs/                 Job form and repeatable question fields
-    stages/               Queue, Processing, and Processed views
-    drafts/               Draft history and Word export dialog
-    settings/             Gemini key/model settings dialog
-    main_window.py        App shell and cross-feature coordination
-  database.py             Engine, sessions, initialization/migration
-  settings.py             Non-secret preferences
-  __main__.py             Application startup
-resume_mate.py  Desktop app launcher
+- Windows 10 or 11
+- Python 3.11 or newer
+- A Gemini API key for generation
+- Microsoft Word on Windows for PDF conversion when attaching a resume to Gmail
+
+## Install and launch
+
+Open PowerShell in the project folder:
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+python resume_mate.py
 ```
 
-Each UI feature has a focused module; stage-specific views live in separate folders. Add stage-specific behavior in that stage's `view.py`, shared table behavior in `ui/stages/table.py`, and cross-stage orchestration in `ui/main_window.py`. Keep Gemini/network logic outside Qt widgets under `services/gemini/`.
+You can also start the app with `python -m resume_mate`.
 
-Gemini secrets are stored in the operating system credential store via `keyring`; the app settings file contains only key labels and the selected model. If the OS keychain is unavailable, the app reports that and does not save the secret in plaintext.
+If PowerShell blocks virtual-environment activation, run the app using the environment’s interpreter directly:
 
-## Current module scope
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe resume_mate.py
+```
 
-Gemini now returns validated JSON using the automation guide resume structure: `summary`, `education`, `experience`, `projects`, `certifications`, and `skills`. The response also has `cover_letter_html` (one simple HTML field) and `application_answers` (separate question/answer objects). Resume JSON is populated into `templates/resume_template.docx`; if the template is missing, the app creates a starter template with the required placeholders. You can choose another resume template in Settings -> Storage. Generated resume and cover letter files are stored under the configured generated files folder, in a company/role/version subfolder, and the draft viewer opens them directly. Cover-letter HTML conversion supports paragraphs, bold, italics, line breaks, and bullet lists. Gemini key rotation moves to another configured key after rate-limit or transient service failures; it cannot increase account or project-wide quota.
+## First-time setup
 
-The structured pipeline is split across `services/generation/schema.py`, `services/gemini/client.py`, `services/documents/resume_word.py`, `services/documents/html_word.py`, and `services/documents/pipeline.py` so schema validation, AI requests, and document rendering stay separate. Gemini output is checked recursively against the response schema, including each object inside array fields.
+### Add candidate facts
 
-Database schema changes are tracked with Alembic revisions in `migrations/`. On startup, databases from earlier releases are aligned to the current baseline before later revisions are applied. Add future schema changes as new Alembic revisions.
+Create Markdown files with verified resume facts, then upload them in **Settings → Knowledge Base**. You can use multiple files to keep profile information, work history, projects, and skills organized. Review the facts before generation: the app asks Gemini to use these facts and not invent experience.
 
-Generation and regeneration prompt templates can be edited in **Settings -> Prompts**. Supported variables are shown in that tab. The response schema is still enforced by the application independently of prompt text. Prompt values are saved in `settings.json`.
+The app reads Markdown files from the repository’s `knowledge_base/` folder. Candidate Markdown files are ignored by Git, so they remain local unless you deliberately share them.
 
-## Gmail email draft stage
+### Configure Gemini
 
-The Jobs table has a **Create Gmail draft** action for a processed job. It uses the latest generated cover-letter HTML as the email body and attaches that version's generated resume as a PDF. Email drafts appear on the **Email drafts** page, where row actions let you send, delete, inspect the email, or view its related job. Sent emails remain visible in the page's status filter. Sending requires explicit confirmation in the UI. PDF conversion uses `docx2pdf` and requires Microsoft Word on Windows.
+In **Settings → Gemini**, add a Gemini API key and select a model. The app stores API keys in the operating system credential store; they are not written into the settings JSON. You can add more than one key and enable or disable saved keys.
 
-To connect Gmail, create an OAuth client in Google Cloud as a **Desktop app**, enable the Gmail API, download the client JSON, then choose it in **Settings -> Gmail** and click **Connect Google account**. Complete Google's sign-in/consent flow in the opened browser. The OAuth token is kept in `%USERPROFILE%\\.resume-mate\\gmail_token.json`; OAuth client JSON and token files are ignored by Git. Install new dependencies after pulling this feature with `python -m pip install -r requirements.txt`.
+Model availability, capacity, and API behavior can change. A temporary Gemini `503` means the service could not handle that request; retry later if it continues after the app’s retries.
+
+### Set resume details and template
+
+In **Settings → Config/UI → Resume config**, enter the name and contact details to place in the resume. The same name is used in the default generated filename.
+
+The default Word template is `templates/resume_template.docx`. You can edit it in Word or choose another `.docx` template in **Settings → Storage**. Keep the placeholders that mark generated content, including:
+
+```text
+{{NAME}}
+{{CONTACT_NUMBER}}
+{{EMAIL}}
+{{PORTFOLIO_LINK}}
+{{GITHUB_LINK}}
+{{LINKEDIN_LINK}}
+{{TARGET_ROLE}}
+{{SUMMARY}}
+{{EDUCATION_LIST}}
+{{EXPERIENCE_LIST}}
+{{PROJECTS_LIST}}
+{{CERTIFICATIONS_LIST}}
+{{SKILLS_LIST}}
+```
+
+The name and contact placeholders are filled from Config/UI. The target role and section placeholders are filled from the saved structured generation. Generated section entries are rebuilt as Word paragraphs, so their style and indentation are controlled by the app’s Resume config options as well as the template’s paragraph styles.
+
+### Set up Gmail (optional)
+
+1. In Google Cloud, select or create a project and enable the Gmail API.
+2. Configure the OAuth consent screen as required for your account.
+3. Create an OAuth client ID with application type **Desktop app** and download its JSON file.
+4. In **Settings → Gmail**, choose that JSON file and select **Connect Google account**.
+5. Complete Google’s sign-in and consent flow.
+
+The app requests Gmail compose and send permissions. It creates a Gmail draft first; sending is a separate action in the app and requires confirmation.
+
+## Typical workflow
+
+1. Select **Add job** and enter the role, company, job description, recipient email, cover-letter preference, and any application questions.
+2. Start the queue. Resume Mate sends the job details, questions, and candidate facts to Gemini.
+3. Review the processed job and its saved draft versions.
+4. Open the generated resume or cover letter from the draft viewer.
+5. If you changed the Word template or resume formatting, select a saved version and click **Rebuild resume from template**. This rebuilds the DOCX from that version’s stored response without calling Gemini.
+6. Export jobs to Excel or, if Gmail is connected, create an email draft with the selected version’s resume attached as a PDF.
+
+Regenerating a draft with an instruction uses Gemini and creates another saved version. Rebuilding the resume from the template does not create a new version.
+
+## Resume formatting
+
+**Settings → Config/UI** includes controls for field styling, line height, paragraph spacing, and indentation. Styling controls are grouped under Contact, Education, Experience, Projects, Certifications, and Technical skills. They control generated text runs and paragraphs, so changing a placeholder paragraph’s indentation alone may not affect generated content.
+
+The app applies paragraph indentation to generated section entries. Bullet indentation has an additional offset and a separate marker-to-text gap. Summary indentation can be enabled or disabled.
+
+## Data storage and privacy
+
+By default, local application data is stored under `%USERPROFILE%\.resume-mate\`:
+
+- `settings.json` — preferences and non-secret configuration
+- `resume_mate.sqlite3` — jobs, questions, and saved draft content
+- `output\` — generated Word files and converted PDFs
+- `gmail_token.json` — Gmail authorization token, when Gmail is connected
+
+You can change the settings file, database, output folder, and resume template in **Settings → Storage**. The Knowledge Base files are stored in the project’s `knowledge_base/` folder.
+
+Generation sends the job role, company, recipient email, cover-letter choice, job description, application questions and provided answer context, candidate facts, and any regeneration instruction to Google’s Gemini API. Do not include information you do not want sent to that service. Gmail access is used only after you connect the account and invoke Gmail actions.
+
+## Troubleshooting
+
+### Gemini returns `503 Service Unavailable`
+
+This is generally a temporary service-capacity error. The app retries some transient failures. Wait and try again if it persists. Adding more API keys does not necessarily resolve model overload.
+
+### Generation says no candidate facts were found
+
+Upload at least one non-empty `.md` file in **Settings → Knowledge Base**. The generation process requires candidate facts.
+
+### A template change does not appear in a generated resume
+
+Check **Settings → Storage** to confirm the app is using the template you edited. Then use **Rebuild resume from template** on a saved draft. Restart the app after installing a code update.
+
+### Gmail PDF conversion fails
+
+PDF conversion uses `docx2pdf` and Microsoft Word on Windows. Confirm Word is installed and available, then retry the Gmail draft action.
+
+### A contact field or generated section is missing
+
+Check that the corresponding template placeholder exists and that its value is set in Config/UI or in the candidate facts. Section data is generated from Gemini’s structured response and candidate facts.
+
+## Known constraints
+
+- The current release is a Python-run Windows desktop app; there is no packaged installer yet.
+- Gemini generation requires network access and an enabled API key.
+- PDF conversion for Gmail requires Microsoft Word on Windows.
+- Generated content should be reviewed for accuracy before you use it in an application.
