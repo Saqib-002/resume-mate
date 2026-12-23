@@ -21,10 +21,12 @@ class DraftViewer(QDialog):
         self.content=QPlainTextEdit();self.content.setReadOnly(True);layout.addWidget(self.content)
         row=QHBoxLayout()
         self.open_resume_button=QPushButton("Open generated resume")
+        self.rebuild_resume_button=QPushButton("Rebuild resume from template")
         self.open_cover_button=QPushButton("Open cover letter")
         delete=QPushButton("Delete version")
-        row.addWidget(self.open_resume_button);row.addWidget(self.open_cover_button);row.addWidget(delete);layout.addLayout(row)
+        row.addWidget(self.open_resume_button);row.addWidget(self.rebuild_resume_button);row.addWidget(self.open_cover_button);row.addWidget(delete);layout.addLayout(row)
         self.open_resume_button.clicked.connect(lambda:self.open_file("resume"))
+        self.rebuild_resume_button.clicked.connect(self.rebuild_resume)
         self.open_cover_button.clicked.connect(lambda:self.open_file("cover_letter"))
         delete.clicked.connect(self.delete_version)
         self.version.currentIndexChanged.connect(self.show_version)
@@ -50,11 +52,31 @@ class DraftViewer(QDialog):
             self.files = package.get("files", {})
             self.open_resume_button.setEnabled(bool(self.files.get("resume")))
             self.open_cover_button.setEnabled(bool(self.files.get("cover_letter")))
+            self.rebuild_resume_button.setEnabled(True)
         except (ValueError, KeyError, TypeError):
             self.content.setPlainText(raw)
             self.files = {}
             self.open_resume_button.setEnabled(False)
             self.open_cover_button.setEnabled(False)
+            self.rebuild_resume_button.setEnabled(False)
+    def rebuild_resume(self):
+        index = self.version.currentIndex()
+        if not 0 <= index < len(self.drafts):
+            return
+        try:
+            package = json.loads(self.drafts[index].content)
+            data = package.get("response", package)
+            if not isinstance(data, dict) or "target_role" not in data:
+                raise ValueError("This saved version does not contain generated resume data.")
+            old_path = resolve_generated_path(self.files.get("resume"))
+            if old_path is None or not old_path.is_file():
+                raise FileNotFoundError("The original resume file is missing, so its output folder cannot be reused.")
+            from ...services.documents.resume_word import build_resume
+            build_resume(old_path, data)
+            QMessageBox.information(self, "Resume rebuilt", f"Resume rebuilt from the current template:\n{old_path}")
+            self.open_file("resume")
+        except Exception as exc:
+            QMessageBox.warning(self, "Could not rebuild resume", str(exc))
     def open_file(self, key):
         path = resolve_generated_path(self.files.get(key))
         if path and path.is_file():

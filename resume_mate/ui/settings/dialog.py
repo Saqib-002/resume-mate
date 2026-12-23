@@ -2,7 +2,7 @@ from pathlib import Path
 import json
 from PySide6.QtCore import QSize, QThread, Signal, Qt
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QFormLayout, QTabWidget, QWidget, QFileDialog, QPlainTextEdit, QToolButton, QComboBox, QSpinBox
+from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QFormLayout, QTabWidget, QWidget, QFileDialog, QPlainTextEdit, QToolButton, QComboBox, QSpinBox, QCheckBox, QGridLayout, QScrollArea
 from ...services.credentials import KeyStore
 from ...settings import current_settings_path, database_path, output_directory, read_settings, validated_settings, write_settings
 from ...services.generation.prompt_templates import GENERATION_PROMPT, REGENERATION_PROMPT, AVAILABLE_PLACEHOLDERS
@@ -107,11 +107,57 @@ class SettingsDialog(QDialog):
         resume_form.addRow("GitHub link", self.github_link)
         resume_form.addRow("LinkedIn link", self.linkedin_link)
         config_layout.addWidget(QLabel("Resume config")); config_layout.addWidget(resume_group)
+        resume_styles = settings.get("resume_styles", {})
+        self.resume_style_controls = {}
+        style_box = QWidget(); style_layout = QGridLayout(style_box)
+        style_layout.addWidget(QLabel("Field"), 0, 0)
+        style_layout.addWidget(QLabel("Bold"), 0, 1)
+        style_layout.addWidget(QLabel("Italic"), 0, 2)
+        style_layout.addWidget(QLabel("Underline"), 0, 3)
+        style_layout.addWidget(QLabel("Font size"), 0, 4)
+        style_fields = [
+            ("contact_number", "Contact number"), ("contact_email", "Email"),
+            ("contact_portfolio", "Portfolio link"), ("contact_github", "GitHub link"),
+            ("contact_linkedin", "LinkedIn link"),
+            ("education_institute", "Education institute"), ("education_date", "Education date"),
+            ("education_degree", "Education degree"), ("education_location", "Education location"),
+            ("experience_role", "Experience role"), ("experience_date", "Experience date"),
+            ("experience_company", "Experience company"), ("experience_location", "Experience location"),
+            ("project_name", "Project name"), ("project_tech_stack", "Project tech stack"),
+            ("certification_name", "Certification name"), ("certification_provider", "Certification provider"),
+            ("skill_category", "Technical skills category"), ("skill_items", "Technical skills items"),
+        ]
+        style_defaults = {
+            "contact_email": {"underline": True}, "contact_portfolio": {"underline": True},
+            "contact_github": {"underline": True}, "contact_linkedin": {"underline": True},
+            "education_institute": {"bold": True}, "education_date": {"bold": True},
+            "experience_role": {"bold": True}, "experience_date": {"bold": True},
+            "project_name": {"bold": True},
+            "certification_name": {"bold": True},
+            "skill_category": {"bold": True},
+        }
+        for row_index, (key, label) in enumerate(style_fields, 1):
+            bold = QCheckBox(); italic = QCheckBox(); underline = QCheckBox(); size = QComboBox()
+            size.addItems(["8", "9", "10", "11", "12", "13", "14", "16", "18", "20", "24", "28", "32"])
+            field_style = {**style_defaults.get(key, {}), **resume_styles.get(key, {})}
+            bold.setChecked(bool(field_style.get("bold", False)))
+            italic.setChecked(bool(field_style.get("italic", False)))
+            underline.setChecked(bool(field_style.get("underline", False)))
+            size.setCurrentText(str(field_style.get("size", 12)))
+            style_layout.addWidget(QLabel(label), row_index, 0)
+            style_layout.addWidget(bold, row_index, 1)
+            style_layout.addWidget(italic, row_index, 2)
+            style_layout.addWidget(underline, row_index, 3)
+            style_layout.addWidget(size, row_index, 4)
+            self.resume_style_controls[key] = (bold, italic, underline, size)
+        config_layout.addWidget(QLabel("Resume field styling")); config_layout.addWidget(style_box)
         ui_group=QWidget(); ui_form=QFormLayout(ui_group)
         self.theme=QComboBox(); self.theme.addItems(["System","Light","Dark"]); self.theme.setCurrentText(settings.get("theme","System"))
         ui_form.addRow("App theme", self.theme)
         config_layout.addWidget(QLabel("UI")); config_layout.addWidget(ui_group); config_layout.addStretch()
-        self.tabs.addTab(config_ui, "Config/UI")
+        config_scroll = QScrollArea(); config_scroll.setWidgetResizable(True); config_scroll.setWidget(config_ui)
+        self.tabs.addTab(config_scroll, "Config/UI")
+        self.theme.currentTextChanged.connect(self.update_config_tab_icon)
         locations=QWidget(); location_form=QFormLayout(locations)
         self.db_path=QLineEdit(settings.get("database_path",str(database_path())))
         self.output_path=QLineEdit(settings.get("output_directory",str(output_directory())))
@@ -141,7 +187,7 @@ class SettingsDialog(QDialog):
             "Gmail": "gmail.svg",
             "Knowledge Base": "knowledge_base.svg",
             "Storage": "archive.svg",
-            "Config/UI": "archive.svg",
+            "Config/UI": f"config-{self._config_icon_variant(settings.get('theme', 'System'))}.svg",
         }
         for index in range(self.tabs.count()):
             title = self.tabs.tabText(index)
@@ -183,6 +229,23 @@ class SettingsDialog(QDialog):
         upload.clicked.connect(self.upload_knowledge_files)
         delete.clicked.connect(self.delete_knowledge_file)
         self.knowledge_files.itemSelectionChanged.connect(self.preview_knowledge_file)
+
+    @staticmethod
+    def _config_icon_variant(theme):
+        if theme in ("Light", "Dark"):
+            return theme.lower()
+        app = QApplication.instance()
+        hints = app.styleHints() if app else None
+        scheme = hints.colorScheme() if hints and hasattr(hints, "colorScheme") else Qt.ColorScheme.Unknown
+        return "dark" if scheme == Qt.ColorScheme.Dark else "light"
+
+    def update_config_tab_icon(self, theme):
+        assets = Path(__file__).resolve().parents[3] / "assets"
+        icon_path = assets / f"config-{self._config_icon_variant(theme)}.svg"
+        for index in range(self.tabs.count()):
+            if self.tabs.tabText(index) == "Config/UI":
+                self.tabs.setTabIcon(index, QIcon(str(icon_path)))
+                return
 
     def reload_knowledge_files(self):
         KNOWLEDGE_BASE_DIR.mkdir(parents=True, exist_ok=True)
@@ -292,6 +355,10 @@ class SettingsDialog(QDialog):
         settings["portfolio_link"] = self.portfolio_link.text().strip()
         settings["github_link"] = self.github_link.text().strip()
         settings["linkedin_link"] = self.linkedin_link.text().strip()
+        settings["resume_styles"] = {
+            key: {"bold": bold.isChecked(), "italic": italic.isChecked(), "underline": underline.isChecked(), "size": int(size.currentText())}
+            for key, (bold, italic, underline, size) in self.resume_style_controls.items()
+        }
         settings["resume_template"]=self.template_path.text().strip()
         settings["gmail_oauth_client_file"] = self.gmail_client_file.text().strip()
         settings["generation_prompt"] = self.generation_prompt.toPlainText()
@@ -320,6 +387,8 @@ class SettingsDialog(QDialog):
             window.apply_theme(settings["theme"])
             window.refresh()
             window.email_page.refresh()
+        assets = Path(__file__).resolve().parents[3] / "assets"
+        self.update_config_tab_icon(settings["theme"])
         self.accept()
 
     @staticmethod

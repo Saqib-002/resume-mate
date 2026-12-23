@@ -2,6 +2,7 @@
 from pathlib import Path
 from docx import Document
 from docx.shared import Pt, Inches
+from docx.text.run import Run
 from ...settings import read_settings
 
 def _default_template(path):
@@ -30,15 +31,66 @@ def _replace_placeholder(doc, token, lines):
         parent=paragraph._element.getparent(); index=parent.index(paragraph._element); parent.remove(paragraph._element)
         for offset,(text,style,bold,italic) in enumerate(lines):
             p=doc.add_paragraph(style=style)
-            if text:
-                run=p.add_run(text);run.bold=bold;run.italic=italic
+            if isinstance(text, list):
+                for value, run_bold, run_italic, run_underline, run_size in text:
+                    run = p.add_run(value)
+                    run.bold = run_bold
+                    run.italic = run_italic
+                    run.underline = run_underline
+                    run.font.size = Pt(run_size)
+            elif text:
+                run=p.add_run(text)
+                if bold is not None: run.bold=bold
+                if italic is not None: run.italic=italic
             parent.insert(index+offset,p._element)
+
+def _replace_text_in_paragraph(paragraph, token, value, run_style=None):
+    """Replace a token across Word text nodes, retaining its original run formatting."""
+    while token in paragraph.text:
+        nodes = paragraph._p.xpath(".//w:t")
+        starts, full_text = [], ""
+        for index, node in enumerate(nodes):
+            starts.append((len(full_text), index))
+            full_text += node.text or ""
+        token_start = full_text.find(token)
+        if token_start < 0:
+            return
+        token_end = token_start + len(token)
+        first_index = max((i for start, i in starts if start <= token_start), default=0)
+        last_index = max((i for start, i in starts if start < token_end), default=first_index)
+        first, last = nodes[first_index], nodes[last_index]
+        prefix = (first.text or "")[:token_start - starts[first_index][0]]
+        suffix = (last.text or "")[token_end - starts[last_index][0]:]
+        if first_index == last_index:
+            first.text = prefix + value + suffix
+        else:
+            first.text = prefix + value
+            last.text = suffix
+            for index in range(first_index + 1, last_index):
+                nodes[index].text = ""
+        if run_style is not None:
+            run = Run(first.getparent(), paragraph)
+            run.bold = run_style["bold"]
+            run.italic = run_style["italic"]
+            run.underline = run_style["underline"]
+            run.font.size = Pt(run_style["size"])
 
 def build_resume(path, data):
     settings=read_settings();template=Path(settings.get("resume_template",Path(__file__).resolve().parents[3]/"templates"/"resume_template.docx"))
     template = ensure_resume_template(template)
     doc=Document(template)
     settings = read_settings()
+    def field_style(key, default_bold=False, default_italic=False, default_size=12):
+        value = settings.get("resume_styles", {}).get(key, {})
+        defaults = {
+            "contact_email": {"underline": True}, "contact_portfolio": {"underline": True},
+            "contact_github": {"underline": True}, "contact_linkedin": {"underline": True},
+        }.get(key, {})
+        return (bool(value.get("bold", default_bold)), bool(value.get("italic", default_italic)),
+                bool(value.get("underline", defaults.get("underline", False))), int(value.get("size", default_size)))
+    def styled_run(text, key, default_bold=False, default_italic=False, default_size=12):
+        bold, italic, underline, size = field_style(key, default_bold, default_italic, default_size)
+        return (text, bold, italic, underline, size)
     replacements = {
         "{{NAME}}": settings.get("resume_name", "Saqib Ali Shah"),
         "{{CONTACT_NUMBER}}": settings.get("contact_number", ""),
@@ -48,11 +100,22 @@ def build_resume(path, data):
         "{{LINKEDIN_LINK}}": settings.get("linkedin_link", ""),
     }
     for paragraph in doc.paragraphs:
-        if any(token in paragraph.text for token in replacements):
-            text = paragraph.text
-            for token, value in replacements.items():
-                text = text.replace(token, value)
-            paragraph.text = text
+        for token, value in replacements.items():
+            if token in paragraph.text:
+                style_key = {
+                    "{{CONTACT_NUMBER}}": "contact_number", "{{EMAIL}}": "contact_email",
+                    "{{PORTFOLIO_LINK}}": "contact_portfolio", "{{GITHUB_LINK}}": "contact_github",
+                    "{{LINKEDIN_LINK}}": "contact_linkedin",
+                }.get(token)
+                style = None
+                if style_key:
+                    bold, italic, underline, size = field_style(style_key)
+                    style = {"bold": bold, "italic": italic, "underline": underline, "size": size}
+                _replace_text_in_paragraph(paragraph, token, value.strip(), style)
+    target_role = data["target_role"]
+    target_paragraph = next((p for p in doc.paragraphs if "{{TARGET_ROLE}}" in p.text), None)
+    if target_paragraph is not None:
+        _replace_text_in_paragraph(target_paragraph, "{{TARGET_ROLE}}", target_role)
     has_target_placeholder = any("{{TARGET_ROLE}}" in paragraph.text for paragraph in doc.paragraphs)
     if not has_target_placeholder:
         for paragraph in doc.paragraphs:
@@ -60,15 +123,26 @@ def build_resume(path, data):
                 paragraph.text = "{{TARGET_ROLE}}"
                 break
     normal=lambda text:(text,"Normal",False,False)
-    lines={"{{TARGET_ROLE}}": [normal(data["target_role"])], "{{SUMMARY}}": [normal(data["summary"])],"{{EDUCATION_LIST}}":[],"{{EXPERIENCE_LIST}}":[],"{{PROJECTS_LIST}}":[],"{{CERTIFICATIONS_LIST}}":[],"{{SKILLS_LIST}}":[]}
+    lines={"{{SUMMARY}}": [normal(data["summary"])],"{{EDUCATION_LIST}}":[],"{{EXPERIENCE_LIST}}":[],"{{PROJECTS_LIST}}":[],"{{CERTIFICATIONS_LIST}}":[],"{{SKILLS_LIST}}":[]}
     for e in data["education"]:
-        lines["{{EDUCATION_LIST}}"].extend([(f"{e['institute']}    {e['dates']}","Heading 2",False,False),(f"{e['degree']}    {e['location']}","Heading 3",False,False)])
+        institute = [styled_run(e["institute"], "education_institute", True, False, 12), styled_run(" - " + e["dates"], "education_date", True, False, 12)]
+        degree = [styled_run(e["degree"], "education_degree", False, False, 12), styled_run(" - " + e["location"], "education_location", False, False, 12)]
+        lines["{{EDUCATION_LIST}}"].extend([(institute,"Heading 2",None,None),(degree,"Heading 3",None,None)])
     for e in data["experience"]:
-        lines["{{EXPERIENCE_LIST}}"].append((f"{e['role']}    {e['dates']}","Heading 2",True,False));lines["{{EXPERIENCE_LIST}}"].append((f"{e['company']}    {e['location']}","Heading 3",False,False))
+        role = [styled_run(e["role"], "experience_role", True, False, 12), styled_run(" - " + e["dates"], "experience_date", True, False, 12)]
+        company = [styled_run(e["company"], "experience_company", False, False, 12), styled_run(" - " + e["location"], "experience_location", False, False, 12)]
+        lines["{{EXPERIENCE_LIST}}"].append((role,"Heading 2",None,None));lines["{{EXPERIENCE_LIST}}"].append((company,"Heading 3",None,None))
         lines["{{EXPERIENCE_LIST}}"].extend((b,"List Bullet",False,False) for b in e["bullets"])
     for p in data["projects"]:
-        lines["{{PROJECTS_LIST}}"].append((f"{p['name']}    {p['tech_stack']}","Heading 2",True,False));lines["{{PROJECTS_LIST}}"].extend((b,"List Bullet",False,False) for b in p["bullets"])
-    for c in data["certifications"]:lines["{{CERTIFICATIONS_LIST}}"].append((f"{c['name']} - {c['provider']}","Normal",False,False))
-    for skill in data["skills"]:lines["{{SKILLS_LIST}}"].append((f"{skill['category']}: {skill['items']}","Normal",False,False))
+        runs = [styled_run(p["name"], "project_name", True, False, 12)]
+        if p["tech_stack"].strip(): runs.append(styled_run(" - " + p["tech_stack"], "project_tech_stack"))
+        lines["{{PROJECTS_LIST}}"].append((runs,"Normal",None,None));lines["{{PROJECTS_LIST}}"].extend((b,"List Bullet",False,False) for b in p["bullets"])
+    for c in data["certifications"]:
+        runs = [styled_run(c["name"], "certification_name", True)]
+        if c["provider"].strip(): runs.append(styled_run(" - " + c["provider"], "certification_provider"))
+        lines["{{CERTIFICATIONS_LIST}}"].append((runs,"Normal",None,None))
+    for skill in data["skills"]:
+        runs = [styled_run(skill["category"] + ": ", "skill_category", True), styled_run(skill["items"], "skill_items")]
+        lines["{{SKILLS_LIST}}"].append((runs,"Normal",None,None))
     for token,items in lines.items():_replace_placeholder(doc,token,items)
     doc.save(path)
