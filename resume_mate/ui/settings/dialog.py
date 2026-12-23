@@ -2,7 +2,7 @@ from pathlib import Path
 import json
 from PySide6.QtCore import QSize, QThread, Signal, Qt
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QFormLayout, QTabWidget, QWidget, QFileDialog, QPlainTextEdit, QToolButton, QComboBox, QSpinBox, QCheckBox, QGridLayout, QScrollArea
+from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QFormLayout, QTabWidget, QWidget, QFileDialog, QPlainTextEdit, QToolButton, QComboBox, QSpinBox, QCheckBox, QGridLayout, QScrollArea, QDoubleSpinBox
 from ...services.credentials import KeyStore
 from ...settings import current_settings_path, database_path, output_directory, read_settings, validated_settings, write_settings
 from ...services.generation.prompt_templates import GENERATION_PROMPT, REGENERATION_PROMPT, AVAILABLE_PLACEHOLDERS
@@ -107,28 +107,46 @@ class SettingsDialog(QDialog):
         resume_form.addRow("GitHub link", self.github_link)
         resume_form.addRow("LinkedIn link", self.linkedin_link)
         config_layout.addWidget(QLabel("Resume config")); config_layout.addWidget(resume_group)
+        self.paragraph_indent = QDoubleSpinBox(); self.paragraph_indent.setRange(0, 2); self.paragraph_indent.setSingleStep(0.05); self.paragraph_indent.setSuffix(" in")
+        self.paragraph_indent.setValue(float(settings.get("resume_paragraph_indent", 0.25)))
+        self.bullet_indent = QDoubleSpinBox(); self.bullet_indent.setRange(0, 2); self.bullet_indent.setSingleStep(0.05); self.bullet_indent.setSuffix(" in")
+        saved_bullet_indent = float(settings.get("resume_bullet_indent", 0.25))
+        if settings.get("resume_bullet_indent_mode") != "additional":
+            saved_bullet_indent = max(0, saved_bullet_indent - self.paragraph_indent.value())
+        self.bullet_indent.setValue(saved_bullet_indent)
+        self.bullet_hanging_indent = QDoubleSpinBox(); self.bullet_hanging_indent.setRange(0, 1); self.bullet_hanging_indent.setSingleStep(0.05); self.bullet_hanging_indent.setSuffix(" in")
+        self.bullet_hanging_indent.setValue(float(settings.get("resume_bullet_hanging_indent", 0.1)))
+        self.indent_summary = QCheckBox("Apply paragraph indentation to Summary")
+        self.indent_summary.setChecked(bool(settings.get("resume_indent_summary", False)))
+        indent_group = QWidget(); indent_form = QFormLayout(indent_group)
+        indent_form.addRow("Paragraph indentation", self.paragraph_indent)
+        indent_form.addRow("Additional bullet indentation", self.bullet_indent)
+        indent_form.addRow("Bullet marker to text gap", self.bullet_hanging_indent)
+        indent_form.addRow(self.indent_summary)
+        config_layout.addWidget(QLabel("Indentation")); config_layout.addWidget(indent_group)
         resume_styles = settings.get("resume_styles", {})
         self.resume_style_controls = {}
         style_box = QWidget(); style_layout = QGridLayout(style_box)
-        style_layout.addWidget(QLabel("Field"), 0, 0)
-        style_layout.addWidget(QLabel("Bold"), 0, 1)
-        style_layout.addWidget(QLabel("Italic"), 0, 2)
-        style_layout.addWidget(QLabel("Underline"), 0, 3)
-        style_layout.addWidget(QLabel("Font size"), 0, 4)
-        style_layout.addWidget(QLabel("Line height"), 0, 5)
-        style_layout.addWidget(QLabel("Space before (pt)"), 0, 6)
-        style_layout.addWidget(QLabel("Space after (pt)"), 0, 7)
+        style_layout.setColumnMinimumWidth(0, 20)
+        style_layout.addWidget(QLabel("Field"), 0, 1)
+        style_layout.addWidget(QLabel("Bold"), 0, 2)
+        style_layout.addWidget(QLabel("Italic"), 0, 3)
+        style_layout.addWidget(QLabel("Underline"), 0, 4)
+        style_layout.addWidget(QLabel("Font size"), 0, 5)
+        style_layout.addWidget(QLabel("Line height"), 0, 6)
+        style_layout.addWidget(QLabel("Space before (pt)"), 0, 7)
+        style_layout.addWidget(QLabel("Space after (pt)"), 0, 8)
         style_fields = [
-            ("contact_number", "Contact number"), ("contact_email", "Email"),
-            ("contact_portfolio", "Portfolio link"), ("contact_github", "GitHub link"),
-            ("contact_linkedin", "LinkedIn link"),
-            ("education_institute", "Education institute"), ("education_date", "Education date"),
-            ("education_degree", "Education degree"), ("education_location", "Education location"),
-            ("experience_role", "Experience role"), ("experience_date", "Experience date"),
-            ("experience_company", "Experience company"), ("experience_location", "Experience location"),
-            ("project_name", "Project name"), ("project_tech_stack", "Project tech stack"),
-            ("certification_name", "Certification name"), ("certification_provider", "Certification provider"),
-            ("skill_category", "Technical skills category"), ("skill_items", "Technical skills items"),
+            ("Contact", "contact_number", "Contact number"), ("Contact", "contact_email", "Email"),
+            ("Contact", "contact_portfolio", "Portfolio link"), ("Contact", "contact_github", "GitHub link"),
+            ("Contact", "contact_linkedin", "LinkedIn link"),
+            ("Education", "education_institute", "Institute"), ("Education", "education_date", "Date"),
+            ("Education", "education_degree", "Degree"), ("Education", "education_location", "Location"),
+            ("Experience", "experience_role", "Role"), ("Experience", "experience_date", "Date"),
+            ("Experience", "experience_company", "Company"), ("Experience", "experience_location", "Location"),
+            ("Projects", "project_name", "Project name"), ("Projects", "project_tech_stack", "Tech stack"),
+            ("Certifications", "certification_name", "Certification name"), ("Certifications", "certification_provider", "Provider"),
+            ("Technical skills", "skill_category", "Category"), ("Technical skills", "skill_items", "Items"),
         ]
         style_defaults = {
             "contact_email": {"underline": True}, "contact_portfolio": {"underline": True},
@@ -139,7 +157,15 @@ class SettingsDialog(QDialog):
             "certification_name": {"bold": True},
             "skill_category": {"bold": True},
         }
-        for row_index, (key, label) in enumerate(style_fields, 1):
+        row_index = 1
+        current_group = None
+        for group, key, label in style_fields:
+            if group != current_group:
+                subsection_label = QLabel(group)
+                subsection_font = subsection_label.font(); subsection_font.setBold(True); subsection_label.setFont(subsection_font)
+                style_layout.addWidget(subsection_label, row_index, 0)
+                row_index += 1
+                current_group = group
             bold = QCheckBox(); italic = QCheckBox(); underline = QCheckBox(); size = QComboBox(); line_height = QComboBox()
             space_before = QComboBox(); space_after = QComboBox()
             size.addItems(["8", "9", "10", "11", "12", "13", "14", "16", "18", "20", "24", "28", "32"])
@@ -154,15 +180,16 @@ class SettingsDialog(QDialog):
             line_height.setCurrentText(str(field_style.get("line_height", 1.0)))
             space_before.setCurrentText(str(field_style.get("space_before", 0)))
             space_after.setCurrentText(str(field_style.get("space_after", 0)))
-            style_layout.addWidget(QLabel(label), row_index, 0)
-            style_layout.addWidget(bold, row_index, 1)
-            style_layout.addWidget(italic, row_index, 2)
-            style_layout.addWidget(underline, row_index, 3)
-            style_layout.addWidget(size, row_index, 4)
-            style_layout.addWidget(line_height, row_index, 5)
-            style_layout.addWidget(space_before, row_index, 6)
-            style_layout.addWidget(space_after, row_index, 7)
+            style_layout.addWidget(QLabel(label), row_index, 1)
+            style_layout.addWidget(bold, row_index, 2)
+            style_layout.addWidget(italic, row_index, 3)
+            style_layout.addWidget(underline, row_index, 4)
+            style_layout.addWidget(size, row_index, 5)
+            style_layout.addWidget(line_height, row_index, 6)
+            style_layout.addWidget(space_before, row_index, 7)
+            style_layout.addWidget(space_after, row_index, 8)
             self.resume_style_controls[key] = (bold, italic, underline, size, line_height, space_before, space_after)
+            row_index += 1
         config_layout.addWidget(QLabel("Resume field styling")); config_layout.addWidget(style_box)
         ui_group=QWidget(); ui_form=QFormLayout(ui_group)
         self.theme=QComboBox(); self.theme.addItems(["System","Light","Dark"]); self.theme.setCurrentText(settings.get("theme","System"))
@@ -372,6 +399,11 @@ class SettingsDialog(QDialog):
             key: {"bold": bold.isChecked(), "italic": italic.isChecked(), "underline": underline.isChecked(), "size": int(size.currentText()), "line_height": float(line_height.currentText()), "space_before": int(space_before.currentText()), "space_after": int(space_after.currentText())}
             for key, (bold, italic, underline, size, line_height, space_before, space_after) in self.resume_style_controls.items()
         }
+        settings["resume_paragraph_indent"] = self.paragraph_indent.value()
+        settings["resume_bullet_indent"] = self.bullet_indent.value()
+        settings["resume_bullet_indent_mode"] = "additional"
+        settings["resume_bullet_hanging_indent"] = self.bullet_hanging_indent.value()
+        settings["resume_indent_summary"] = self.indent_summary.isChecked()
         settings["resume_template"]=self.template_path.text().strip()
         settings["gmail_oauth_client_file"] = self.gmail_client_file.text().strip()
         settings["generation_prompt"] = self.generation_prompt.toPlainText()

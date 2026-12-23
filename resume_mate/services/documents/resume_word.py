@@ -26,12 +26,25 @@ def ensure_resume_template(path=None):
     return path
 
 def _replace_placeholder(doc, token, lines):
+    settings = read_settings()
+    paragraph_indent = float(settings.get("resume_paragraph_indent", 0.25))
+    bullet_indent = float(settings.get("resume_bullet_indent", 0.25))
+    bullet_hanging_indent = float(settings.get("resume_bullet_hanging_indent", 0.1))
+    if settings.get("resume_bullet_indent_mode") != "additional":
+        bullet_indent = max(0, bullet_indent - paragraph_indent)
+    if token == "{{SUMMARY}}" and not settings.get("resume_indent_summary", False):
+        paragraph_indent = 0
     for paragraph in list(doc.paragraphs):
         if token not in paragraph.text: continue
         parent=paragraph._element.getparent(); index=parent.index(paragraph._element); parent.remove(paragraph._element)
         for offset,line in enumerate(lines):
             text,style,bold,italic = line[:4]
             p=doc.add_paragraph(style=style)
+            if style == "List Bullet":
+                p.paragraph_format.left_indent = Inches(paragraph_indent + bullet_indent)
+                p.paragraph_format.first_line_indent = Inches(-min(bullet_hanging_indent, paragraph_indent + bullet_indent))
+            else:
+                p.paragraph_format.left_indent = Inches(paragraph_indent)
             if isinstance(text, list):
                 p.paragraph_format.line_spacing = text[0][5]
                 p.paragraph_format.space_before = Pt(text[0][6])
