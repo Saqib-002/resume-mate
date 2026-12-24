@@ -49,6 +49,19 @@ def read_settings() -> dict:
         return {}
     return value if isinstance(value, dict) else {}
 
+
+def load_settings_file(path: Path) -> dict:
+    """Read a settings file without silently accepting invalid JSON."""
+    value = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(value, dict):
+        raise ValueError("Settings must be a JSON object.")
+    return value
+
+
+def activate_settings_file(path: Path) -> None:
+    """Remember the selected file without modifying its contents."""
+    _atomic_json_write(SETTINGS_LOCATION_PATH, {"settings_path": str(path.expanduser().resolve())})
+
 def database_path() -> Path:
     configured = read_settings().get("database_path")
     path = Path(configured).expanduser() if configured else DEFAULT_DATA_DIR / "resume_mate.sqlite3"

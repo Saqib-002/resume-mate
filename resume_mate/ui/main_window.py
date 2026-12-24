@@ -108,6 +108,19 @@ class MainWindow(QMainWindow):
     def build_settings_page(self):
         from .settings.page import SettingsPage
         return SettingsPage(self)
+    def reload_settings_page(self):
+        """Rebuild the editor from the newly active settings file."""
+        from PySide6.QtCore import QTimer
+
+        def replace_page():
+            old_page = self.settings_page
+            self.page_stack.removeWidget(old_page)
+            self.settings_page = self.build_settings_page()
+            self.page_stack.addWidget(self.settings_page)
+            self.page_stack.setCurrentWidget(self.settings_page)
+            old_page.deleteLater()
+
+        QTimer.singleShot(0, replace_page)
     def selected_id(self):
         table=self.jobs_table;rows=table.selectionModel().selectedRows()
         return int(table.item(rows[0].row(),0).text()) if rows else None

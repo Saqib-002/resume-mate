@@ -4,7 +4,7 @@ from PySide6.QtCore import QSize, QThread, Signal, Qt
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QFormLayout, QTabWidget, QWidget, QFileDialog, QPlainTextEdit, QToolButton, QComboBox, QSpinBox, QCheckBox, QGridLayout, QScrollArea, QDoubleSpinBox
 from ...services.credentials import KeyStore
-from ...settings import current_settings_path, database_path, output_directory, read_settings, validated_settings, write_settings
+from ...settings import activate_settings_file, current_settings_path, database_path, load_settings_file, output_directory, read_settings, validated_settings, write_settings
 from ...services.generation.prompt_templates import GENERATION_PROMPT, REGENERATION_PROMPT, AVAILABLE_PLACEHOLDERS
 from ...services.gemini.knowledge_base import KNOWLEDGE_BASE_DIR
 from ...services.documents.resume_word import ensure_resume_template
@@ -203,6 +203,7 @@ class SettingsDialog(QDialog):
         self.db_path=QLineEdit(settings.get("database_path",str(database_path())))
         self.output_path=QLineEdit(settings.get("output_directory",str(output_directory())))
         self.settings_path=QLineEdit(str(current_settings_path()))
+        self.settings_path.setReadOnly(True)
         self.template_path=QLineEdit(settings.get("resume_template") or str(default_resume_template()))
         dbrow=QHBoxLayout();dbrow.addWidget(self.db_path);dbbrowse=QPushButton("Browse…");dbrow.addWidget(dbbrowse)
         outrow=QHBoxLayout();outrow.addWidget(self.output_path);outbrowse=QPushButton("Browse…");outrow.addWidget(outbrowse)
@@ -382,7 +383,41 @@ class SettingsDialog(QDialog):
         if row<0:return
         label=self.keys.item(row,0).text()
         if QMessageBox.question(self,"Remove key",f"Remove {label}?")==QMessageBox.Yes:KeyStore.remove(label);self.reload()
-    def save(self):
+    def save(self, *, reload_selected=False):
+        window = self.parent()
+        while window and not hasattr(window, "apply_theme"):
+            window = window.parent()
+        selected_path = Path(self.settings_path.text().strip()).expanduser().resolve()
+        previous_path = current_settings_path().resolve()
+        switching = selected_path != previous_path
+        # A running worker may still hold a session for the current database.
+        workers = list(getattr(window, "workers", []))
+        workers += [getattr(window, "email_worker", None), getattr(self, "gmail_worker", None)]
+        if any(worker is not None and worker.isRunning() for worker in workers):
+            self.settings_path.setText(str(previous_path))
+            QMessageBox.warning(self, "Work in progress", "Wait for the current operation to finish before saving settings.")
+            return
+        if (switching or reload_selected) and selected_path.exists():
+            try:
+                load_settings_file(selected_path)
+                activate_settings_file(selected_path)
+                from ... import database
+                database.reconfigure_database()
+                database.initialize_database()
+            except Exception as exc:
+                activate_settings_file(previous_path)
+                self.settings_path.setText(str(previous_path))
+                from ... import database
+                database.reconfigure_database()
+                QMessageBox.critical(self, "Could not load settings", str(exc))
+                return
+            if window:
+                window.apply_theme(validated_settings().get("theme", "System"))
+                window.refresh()
+                if hasattr(window, "reload_settings_page"):
+                    window.reload_settings_page()
+            self.accept()
+            return
         settings=read_settings()
         previous_output_directory = Path(settings.get("output_directory", str(output_directory()))).expanduser()
         settings["gemini_model"]=self.model.currentText().strip() or "gemini-3.8-flash"
@@ -417,9 +452,9 @@ class SettingsDialog(QDialog):
             QMessageBox.warning(self, "Settings path required", "Choose a path for the settings JSON file.")
             return
         next_output_directory = Path(settings["output_directory"]).expanduser()
-        if previous_output_directory != next_output_directory:
+        if not switching and previous_output_directory != next_output_directory:
             self._relocate_saved_document_paths(previous_output_directory, next_output_directory)
-        write_settings(settings, Path(self.settings_path.text().strip()))
+        write_settings(settings, selected_path)
         from ... import database
         try:
             database.reconfigure_database()
@@ -427,12 +462,12 @@ class SettingsDialog(QDialog):
         except Exception as exc:
             QMessageBox.critical(self, "Database unavailable", f"Could not open the configured database:\n{exc}")
             return
-        window=self.parent()
-        while window and not hasattr(window,"apply_theme"):window=window.parent()
         if window:
             window.apply_theme(settings["theme"])
             window.refresh()
             window.email_page.refresh()
+            if switching and hasattr(window, "reload_settings_page"):
+                window.reload_settings_page()
         assets = Path(__file__).resolve().parents[3] / "assets"
         self.update_config_tab_icon(settings["theme"])
         self.accept()
@@ -492,11 +527,13 @@ class SettingsDialog(QDialog):
             "Choose settings JSON location",
             self.settings_path.text(),
             "JSON files (*.json)",
+            options=QFileDialog.DontConfirmOverwrite,
         )
         if path:
             if not path.lower().endswith(".json"):
                 path += ".json"
             self.settings_path.setText(path)
+            self.save(reload_selected=True)
     def choose_gmail_client_file(self):
         path, _ = QFileDialog.getOpenFileName(self, "Choose Google OAuth client JSON", "", "JSON files (*.json)")
         if path:
