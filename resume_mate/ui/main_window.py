@@ -30,7 +30,7 @@ class MainWindow(QMainWindow):
         self.jobs_page=self.build_jobs_page();self.settings_page=self.build_settings_page();self.email_page=EmailDraftsPage(self)
         self.page_stack.addWidget(self.jobs_page);self.page_stack.addWidget(self.email_page);self.page_stack.addWidget(self.settings_page)
         self.assets=Path(__file__).resolve().parents[2]/"assets";self.nav_buttons={}
-        self.setWindowIcon(QIcon(str(self.assets / "resume-mate-logo.svg")))
+        self.setWindowIcon(QIcon(str(self.assets / "resume-mate-transparent.ico")))
         for key,label,index in [("jobs","Jobs",0),("email","Email drafts",1),("settings","Settings",2)]:
             button=QPushButton(label);button.setIconSize(QSize(16,16));button.setCheckable(True);self.nav_group.addButton(button,index);button.clicked.connect(lambda checked=False,i=index:self.page_stack.setCurrentIndex(i));nav.addWidget(button);self.nav_buttons[key]=button
             if index==0:button.setChecked(True)

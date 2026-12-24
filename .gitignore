@@ -31,6 +31,7 @@ knowledge_base/*.md
 build/
 dist/
 *.spec
+!packaging/*.spec
 *.egg-info/
 
 # Editor and operating-system files

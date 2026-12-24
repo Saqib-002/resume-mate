@@ -1,7 +1,6 @@
-from pathlib import Path
+from ...paths import knowledge_base_dir
 
-APP_ROOT = Path(__file__).resolve().parents[3]
-KNOWLEDGE_BASE_DIR = APP_ROOT / "knowledge_base"
+KNOWLEDGE_BASE_DIR = knowledge_base_dir()
 
 def read_facts():
     if not KNOWLEDGE_BASE_DIR.is_dir():

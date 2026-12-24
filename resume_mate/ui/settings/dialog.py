@@ -8,6 +8,7 @@ from ...settings import current_settings_path, database_path, output_directory, 
 from ...services.generation.prompt_templates import GENERATION_PROMPT, REGENERATION_PROMPT, AVAILABLE_PLACEHOLDERS
 from ...services.gemini.knowledge_base import KNOWLEDGE_BASE_DIR
 from ...services.documents.resume_word import ensure_resume_template
+from ...paths import default_resume_template
 
 class GmailConnectWorker(QThread):
     finished_with_result = Signal(bool, str)
@@ -202,7 +203,7 @@ class SettingsDialog(QDialog):
         self.db_path=QLineEdit(settings.get("database_path",str(database_path())))
         self.output_path=QLineEdit(settings.get("output_directory",str(output_directory())))
         self.settings_path=QLineEdit(str(current_settings_path()))
-        self.template_path=QLineEdit(settings.get("resume_template",str(Path(__file__).resolve().parents[3]/"templates"/"resume_template.docx")))
+        self.template_path=QLineEdit(settings.get("resume_template") or str(default_resume_template()))
         dbrow=QHBoxLayout();dbrow.addWidget(self.db_path);dbbrowse=QPushButton("Browse…");dbrow.addWidget(dbbrowse)
         outrow=QHBoxLayout();outrow.addWidget(self.output_path);outbrowse=QPushButton("Browse…");outrow.addWidget(outbrowse)
         settingsrow=QHBoxLayout();settingsrow.addWidget(self.settings_path);settingsbrowse=QPushButton("Browse…");settingsrow.addWidget(settingsbrowse)

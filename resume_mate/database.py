@@ -1,5 +1,6 @@
 """Database engine and session factory, kept separate from model definitions."""
 from pathlib import Path
+import sys
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, inspect, select, text
@@ -11,6 +12,13 @@ from .settings import database_path
 DATA_DIR = database_path().parent
 engine = create_engine(f"sqlite:///{database_path()}")
 Session = sessionmaker(engine, expire_on_commit=False)
+
+
+def _resource_root() -> Path:
+    """Return the source or PyInstaller bundle directory for app resources."""
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        return Path(sys._MEIPASS)
+    return Path(__file__).resolve().parent.parent
 
 
 def reconfigure_database() -> None:
@@ -48,8 +56,9 @@ def initialize_database() -> None:
 
 def _run_migrations(initial_revision: str) -> None:
     """Bootstrap existing databases at the current baseline, then apply revisions."""
-    config = Config(str(Path(__file__).resolve().parent.parent / "alembic.ini"))
-    config.set_main_option("script_location", str(Path(__file__).resolve().parent.parent / "migrations"))
+    resource_root = _resource_root()
+    config = Config(str(resource_root / "alembic.ini"))
+    config.set_main_option("script_location", str(resource_root / "migrations"))
     config.set_main_option("sqlalchemy.url", engine.url.render_as_string(hide_password=False).replace("%", "%%"))
     with engine.connect() as connection:
         has_version_table = inspect(connection).has_table("alembic_version")

@@ -25,7 +25,7 @@ Resume Mate is a Windows desktop app for organizing job applications and creatin
 Open PowerShell in the project folder:
 
 ```powershell
-py -3.11 -m venv .venv
+python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt

@@ -4,6 +4,7 @@ from docx import Document
 from docx.shared import Pt, Inches
 from docx.text.run import Run
 from ...settings import read_settings
+from ...paths import default_resume_template
 
 def _default_template(path):
     doc=Document(); section=doc.sections[0]; section.top_margin=Inches(.5); section.bottom_margin=Inches(.5)
@@ -18,7 +19,7 @@ def ensure_resume_template(path=None):
     """Return an existing configured template or create the starter template."""
     if path is None:
         settings = read_settings()
-        path = Path(settings.get("resume_template", Path(__file__).resolve().parents[3] / "templates" / "resume_template.docx"))
+        path = Path(settings.get("resume_template") or default_resume_template())
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     if not path.exists():
@@ -97,7 +98,7 @@ def _replace_text_in_paragraph(paragraph, token, value, run_style=None):
                 paragraph.paragraph_format.space_after = Pt(run_style["space_after"])
 
 def build_resume(path, data):
-    settings=read_settings();template=Path(settings.get("resume_template",Path(__file__).resolve().parents[3]/"templates"/"resume_template.docx"))
+    settings=read_settings();template=Path(settings.get("resume_template") or default_resume_template())
     template = ensure_resume_template(template)
     doc=Document(template)
     settings = read_settings()
