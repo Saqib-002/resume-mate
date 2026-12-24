@@ -2,8 +2,6 @@
 
 Resume Mate is a Windows desktop app for organizing job applications and creating tailored resume and cover-letter drafts. It keeps job records and draft history locally, uses Gemini to generate structured content from your candidate facts, and builds Word documents from a template you control.
 
-> **First version:** Resume Mate is currently run from Python. This repository does not include a packaged installer.
-
 ## What you can do
 
 - Track job roles, companies, descriptions, application status, recipient email, and application questions.
@@ -13,16 +11,29 @@ Resume Mate is a Windows desktop app for organizing job applications and creatin
 - Export job records to Excel.
 - Connect Gmail to create and send application drafts with the generated resume attached as a PDF.
 
-## Requirements
+## Download and install
 
-- Windows 10 or 11
-- Python 3.11 or newer
-- A Gemini API key for generation
-- Microsoft Word on Windows for PDF conversion when attaching a resume to Gmail
+Download the Windows installer from the [latest release](https://github.com/Saqib-002/resume-mate/releases/latest).
 
-## Install and launch
+1. Download the `ResumeMate-Setup-<version>-x64.exe` file.
+2. Run the installer and follow the setup wizard.
+3. Launch Resume Mate from the Start Menu.
 
-Open PowerShell in the project folder:
+The installer supports 64-bit Windows 10 and 11. Python is not required for the installed app.
+
+### Requirements
+
+- A Gemini API key for resume generation
+- Microsoft Word on Windows for PDF conversion when attaching a resume to Gmail (optional)
+- A Google OAuth Desktop client JSON for Gmail integration (optional)
+
+### Updating
+
+Close Resume Mate and run the latest installer. Your jobs, drafts, and settings are stored in your Windows user profile and are preserved during updates.
+
+## Run from source
+
+For development, install Python 3.11 or newer and open PowerShell in the project folder:
 
 ```powershell
 python -m venv .venv
@@ -41,13 +52,17 @@ If PowerShell blocks virtual-environment activation, run the app using the envir
 .\.venv\Scripts\python.exe resume_mate.py
 ```
 
+## Build the Windows installer
+
+See [Windows installer build instructions](packaging/README.md) for PyInstaller and Inno Setup commands.
+
 ## First-time setup
 
 ### Add candidate facts
 
 Create Markdown files with verified resume facts, then upload them in **Settings → Knowledge Base**. You can use multiple files to keep profile information, work history, projects, and skills organized. Review the facts before generation: the app asks Gemini to use these facts and not invent experience.
 
-The app reads Markdown files from the repository’s `knowledge_base/` folder. Candidate Markdown files are ignored by Git, so they remain local unless you deliberately share them.
+The installed app stores these files in `%USERPROFILE%\.resume-mate\knowledge_base`. When running from source, it uses the repository’s `knowledge_base/` folder, where candidate Markdown files are ignored by Git.
 
 ### Configure Gemini
 
@@ -59,7 +74,7 @@ Model availability, capacity, and API behavior can change. A temporary Gemini `5
 
 In **Settings → Config/UI → Resume config**, enter the name and contact details to place in the resume. The same name is used in the default generated filename.
 
-The default Word template is `templates/resume_template.docx`. You can edit it in Word or choose another `.docx` template in **Settings → Storage**. Keep the placeholders that mark generated content, including:
+The installed app copies the default Word template to `%USERPROFILE%\.resume-mate\templates\resume_template.docx`. When running from source, the default is `templates/resume_template.docx`. You can edit it in Word or choose another `.docx` template in **Settings → Storage**. Keep the placeholders that mark generated content, including:
 
 ```text
 {{NAME}}
@@ -114,8 +129,10 @@ By default, local application data is stored under `%USERPROFILE%\.resume-mate\`
 - `resume_mate.sqlite3` — jobs, questions, and saved draft content
 - `output\` — generated Word files and converted PDFs
 - `gmail_token.json` — Gmail authorization token, when Gmail is connected
+- `knowledge_base\` — candidate fact files in the installed app
+- `templates\` — editable default Word template in the installed app
 
-You can change the settings file, database, output folder, and resume template in **Settings → Storage**. The Knowledge Base files are stored in the project’s `knowledge_base/` folder.
+You can change the settings file, database, output folder, and resume template in **Settings → Storage**. Uninstalling the app leaves your user profile data in place.
 
 Generation sends the job role, company, recipient email, cover-letter choice, job description, application questions and provided answer context, candidate facts, and any regeneration instruction to Google’s Gemini API. Do not include information you do not want sent to that service. Gmail access is used only after you connect the account and invoke Gmail actions.
 
@@ -143,7 +160,11 @@ Check that the corresponding template placeholder exists and that its value is s
 
 ## Known constraints
 
-- The current release is a Python-run Windows desktop app; there is no packaged installer yet.
+- The Windows installer targets 64-bit systems.
 - Gemini generation requires network access and an enabled API key.
 - PDF conversion for Gmail requires Microsoft Word on Windows.
 - Generated content should be reviewed for accuracy before you use it in an application.
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
