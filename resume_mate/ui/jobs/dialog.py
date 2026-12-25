@@ -12,15 +12,15 @@ class JobDialog(QDialog):
         add=QPushButton("+ Add question"); add.clicked.connect(lambda:self.add_question()); form.addRow("",add)
         for item in (list(job.application_questions) if job else []):self.add_question(item.question,item.answer)
         buttons=QDialogButtonBox(QDialogButtonBox.Save|QDialogButtonBox.Cancel); buttons.accepted.connect(self.accept); buttons.rejected.connect(self.reject); form.addRow(buttons)
-    def add_question(self,question="",answer=""):
+    def add_question(self,question="",existing_answer=""):
         box=QWidget(); layout=QVBoxLayout(box); layout.setContentsMargins(4,4,4,8); top=QHBoxLayout(); title=QLabel(); remove=QPushButton("Remove"); top.addWidget(title); top.addStretch(); top.addWidget(remove)
-        q=QLineEdit(question); q.setPlaceholderText("Enter the application question"); a=QPlainTextEdit(answer); a.setPlaceholderText("Answer or context (optional)"); a.setMaximumHeight(90)
-        layout.addLayout(top); layout.addWidget(q); layout.addWidget(a); self.question_layout.addWidget(box); row={"widget":box,"title":title,"question":q,"answer":a}; self.question_rows.append(row)
+        q=QPlainTextEdit(question); q.setPlaceholderText("Enter the application question and any options"); q.setMinimumHeight(65); q.setMaximumHeight(140)
+        layout.addLayout(top); layout.addWidget(q); self.question_layout.addWidget(box); row={"widget":box,"title":title,"question":q,"existing_answer":existing_answer}; self.question_rows.append(row)
         remove.clicked.connect(lambda:self.remove_question(row)); self._renumber()
     def remove_question(self,row):
         self.question_rows.remove(row); row["widget"].deleteLater(); self._renumber()
     def _renumber(self):
         for index,row in enumerate(self.question_rows,1):row["title"].setText(f"Question {index}")
     def values(self):
-        pairs=[(r["question"].text().strip(),r["answer"].toPlainText().strip()) for r in self.question_rows if r["question"].text().strip()]
+        pairs=[(r["question"].toPlainText().strip(),r["existing_answer"]) for r in self.question_rows if r["question"].toPlainText().strip()]
         return dict(role=self.role.text().strip(),company=self.company.text().strip(),email=self.email.text().strip(),cover_letter=self.cover.currentText(),job_status=self.status.text().strip(),description=self.description.toPlainText(),question_items=pairs)

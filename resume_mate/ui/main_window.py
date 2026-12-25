@@ -10,7 +10,6 @@ from ..services.exports.excel import export_jobs
 from ..services.processing.worker import JobWorker
 from ..services.gmail.worker import EmailDraftWorker
 from ..settings import read_settings
-from .drafts.viewer import DraftViewer
 from .jobs.dialog import JobDialog
 from .settings.dialog import SettingsDialog
 from .email.page import EmailDraftsPage
@@ -18,7 +17,7 @@ from .stages import QueueView,ProcessingView,ProcessedView
 
 class MainWindow(QMainWindow):
     def __init__(self):
-        super().__init__();self.setWindowTitle("Resume Mate | Local Job Drafts");self.resize(1120,740);self.workers=[];self.pending=[]
+        super().__init__();self.setWindowTitle("Resume Mate | Local Job Drafts");self.resize(1120,740);self.workers=[];self.pending=[];self.email_workers=set()
         root=QWidget();layout=QVBoxLayout(root);layout.setContentsMargins(0,0,0,0);layout.setSpacing(0)
         nav=QHBoxLayout()
         nav.setSpacing(16)
@@ -68,7 +67,7 @@ class MainWindow(QMainWindow):
             self.refresh()
     def build_jobs_page(self):
         page=QWidget();layout=QVBoxLayout(page);filters=QHBoxLayout()
-        self.stage_filter=QComboBox();self.stage_filter.addItems(["All stages","Queue","Processing","Processed"])
+        self.stage_filter=QComboBox();self.stage_filter.addItems(["All stages","Queue","Processing","Processed","Email drafted"])
         self.from_date=QDateEdit(calendarPopup=True);self.from_date.setDisplayFormat("yyyy-MM-dd");self.from_date.setDate(QDate.currentDate().addYears(-10))
         self.to_date=QDateEdit(calendarPopup=True);self.to_date.setDisplayFormat("yyyy-MM-dd");self.to_date.setDate(QDate.currentDate())
         self.configure_calendar_arrows(self.from_date)
@@ -136,7 +135,7 @@ class MainWindow(QMainWindow):
                 vals=[job.id,job.role,job.company,job.email,job.job_status,len(job.drafts),job.created_at.strftime("%Y-%m-%d")]
                 for col,value in enumerate(vals):self.jobs_table.setItem(row,col,QTableWidgetItem(str(value)))
                 cell=QWidget();cell_layout=QHBoxLayout(cell);cell_layout.setContentsMargins(2,0,2,0);cell_layout.setSpacing(2)
-                for icon_file,tip,handler in [(f"edit-{self.icon_variant}.svg","Edit job",self.edit_job),("play.svg","Queue / retry",self.process_selected),(f"draft-{self.icon_variant}.svg","View drafts",self.view_drafts),(f"repeat-{self.icon_variant}.svg","Regenerate draft",self.regenerate),("email.svg","Create Gmail draft",self.create_email_draft),("gmail.svg","View email drafts",self.show_email_drafts),("delete.svg","Delete job",self.delete_job)]:
+                for icon_file,tip,handler in [(f"jobs-{self.icon_variant}.svg","View job",self.view_job),(f"edit-{self.icon_variant}.svg","Edit job",self.edit_job),("play.svg","Queue / retry",self.process_selected),(f"repeat-{self.icon_variant}.svg","Regenerate draft",self.regenerate),("email.svg","Create Gmail draft",self.create_email_draft),("gmail.svg","View email drafts",self.show_email_drafts),("delete.svg","Delete job",self.delete_job)]:
                     button=QToolButton()
                     button.setStyleSheet("QToolButton { font-size: 18px; padding: 0px; min-width: 28px; min-height: 28px; }")
                     button.setIcon(QIcon(str(self.assets / icon_file)))
@@ -259,13 +258,16 @@ class MainWindow(QMainWindow):
         worker.progress.connect(self.on_processing_progress)
         worker.completed.connect(self.on_processed)
         worker.start()
-    def view_drafts(self):
-        job_id=self.selected_id()
-        if job_id is None:return
-        with Session() as session:job=session.scalar(select(Job).options(selectinload(Job.drafts)).where(Job.id==job_id))
-        if not job.drafts:QMessageBox.information(self,"Drafts","No saved drafts for this job yet.");return
-        DraftViewer(self,job_id,self.refresh).exec()
+    def view_job(self):
+        job_id = self.selected_id()
+        if job_id is not None:
+            from .jobs.viewer import JobViewer
+            JobViewer(self, job_id, self.refresh).exec()
+
     def create_email_draft(self):
+        if any(worker.isRunning() for worker in self.email_workers):
+            QMessageBox.information(self, "Email draft", "An email draft is already being created.")
+            return
         job_id = self.selected_id()
         if job_id is None:
             return
@@ -306,16 +308,22 @@ class MainWindow(QMainWindow):
         self.email_progress.setCancelButton(None)
         self.email_progress.setWindowModality(Qt.WindowModal)
         self.email_progress.setMinimumDuration(0)
-        self.email_worker = EmailDraftWorker(job_id, role, company, recipient, generated_content)
-        self.email_worker.progress.connect(self.email_progress.setLabelText)
-        self.email_worker.completed.connect(self.on_email_draft_created)
-        self.email_worker.start()
+        worker = EmailDraftWorker(job_id, role, company, recipient, generated_content)
+        self.email_workers.add(worker)
+        worker.progress.connect(self.email_progress.setLabelText)
+        worker.completed.connect(self.on_email_draft_created)
+        worker.finished.connect(lambda current=worker: self.release_email_worker(current))
+        worker.start()
+
+    def release_email_worker(self, worker):
+        self.email_workers.discard(worker)
+        worker.deleteLater()
     def on_email_draft_created(self, success, result):
         self.email_progress.close()
         if not success:
             QMessageBox.critical(self, "Could not create Gmail draft", result)
             return
-        self.email_page.refresh()
+        self.refresh()
         self.page_stack.setCurrentIndex(1)
         QMessageBox.information(self, "Email draft created", f"Gmail draft created for {result}. Review it in the Email drafts page.")
     def show_email_drafts(self):

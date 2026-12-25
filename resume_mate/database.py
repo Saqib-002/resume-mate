@@ -48,6 +48,10 @@ def initialize_database() -> None:
     with Session.begin() as session:
         for job in session.scalars(select(Job).where(Job.stage == "Processing")):
             job.stage = "Queue"
+        # Place previously created Gmail drafts in the same stage as new ones.
+        drafted_jobs = select(EmailDraft.job_id).where(EmailDraft.status == "Gmail draft")
+        for job in session.scalars(select(Job).where(Job.stage == "Processed", Job.id.in_(drafted_jobs))):
+            job.stage = "Email drafted"
         for job in session.scalars(select(Job).where(Job.questions != "")):
             if not job.application_questions:
                 job.application_questions.append(ApplicationQuestion(position=0, question=job.questions, answer=""))

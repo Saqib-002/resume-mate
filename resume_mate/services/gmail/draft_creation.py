@@ -1,6 +1,6 @@
 """Create and persist a Gmail application draft from a saved generation."""
 import json
-from ...database import EmailDraft, Session
+from ...database import EmailDraft, Job, Session
 from ...settings import resolve_generated_path
 from ..documents.pdf import resume_pdf_path
 from .client import GmailClient
@@ -22,5 +22,8 @@ def create_application_draft(job_id, role, company, recipient, generated_content
         session.add(EmailDraft(job_id=job_id, job_role=role, job_company=company, recipient=recipient,
                                subject=subject, body_html=body, resume_path=resume_path,
                                gmail_draft_id=gmail_id, status="Gmail draft"))
+        job = session.get(Job, job_id)
+        if job is not None:
+            job.stage = "Email drafted"
     progress.emit("Gmail draft created.")
     return company

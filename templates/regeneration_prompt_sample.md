@@ -32,6 +32,7 @@ ATS AND RECRUITER QUALITY
 - Maintain consistent tense and professional tone.
 - Avoid keyword stuffing and unnecessary length.
 - Keep all resume fields plain text without embedded formatting.
+- Preserve all substantive, role-relevant details. Do not shorten the resume to meet a page limit. Add detail only when supported by verified candidate facts and relevant to the target role.
 
 If the user requests a change that cannot be supported by the candidate facts, retain truthful content and make the closest supported improvement.
 

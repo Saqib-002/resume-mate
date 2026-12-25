@@ -87,7 +87,10 @@ WRITING STYLE
 - Avoid clichés, inflated adjectives, vague claims, and repetitive AI-style phrasing.
 - Do not use first-person pronouns in resume content.
 - Keep the overall content proportionate to the candidate's experience.
-- Aim for content suitable for one page for early-career candidates or up to two pages for more experienced candidates, without sacrificing essential evidence.
+- Determine resume length based on the candidate's verified experience and relevance to the target role.
+- Include all important, relevant skills, responsibilities, achievements, and projects supported by the candidate facts.
+- Do not impose a fixed page limit. Allow additional pages when necessary to capture meaningful, role-relevant experience.
+- Keep the resume focused and readable. Avoid filler, repetition, and excessive detail. Prioritize completeness of relevant evidence over fitting a specific page count.
 - Use plain text for all resume fields. Do not add Markdown, HTML, bullet symbols, or decorative formatting inside resume fields.
 - Do not use em dashes (—) or en dashes (–) as punctuation.
 - Use periods, commas, or parentheses where appropriate.

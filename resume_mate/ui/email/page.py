@@ -132,6 +132,7 @@ class EmailDraftsPage(QWidget):
                 QMessageBox.information(self, "Related job", "This email draft no longer exists.")
                 return
             job = session.get(Job, draft.job_id) if draft.job_id else None
+            related_job_id = job.id if job else None
             if job:
                 details = f"Role: {job.role}\nCompany: {job.company}\nEmail: {job.email}\nJob status: {job.job_status}\nCreated: {job.created_at:%Y-%m-%d %H:%M}\n\nJob description:\n{job.description}"
                 with Session() as draft_session:
@@ -154,8 +155,12 @@ class EmailDraftsPage(QWidget):
         box.setWindowTitle("Related job")
         box.setText(details)
         open_resume = box.addButton("Open generated resume in Word", QMessageBox.ActionRole)
+        view_questions = box.addButton("View job and questions", QMessageBox.ActionRole) if related_job_id else None
         box.addButton(QMessageBox.Close)
         box.exec()
         if box.clickedButton() is open_resume:
             from .file_actions import open_generated_file
             open_generated_file(self, resume_path, "generated resume")
+        elif view_questions is not None and box.clickedButton() is view_questions:
+            from ..jobs.viewer import JobViewer
+            JobViewer(self, related_job_id).exec()

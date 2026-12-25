@@ -1,5 +1,6 @@
 """Background worker for PDF conversion and Gmail draft creation."""
 from PySide6.QtCore import QThread, Signal
+import logging
 from .draft_creation import create_application_draft
 
 
@@ -21,6 +22,7 @@ class EmailDraftWorker(QThread):
             company = create_application_draft(*self.arguments, self.progress)
             self.completed.emit(True, company)
         except Exception as exc:
+            logging.getLogger(__name__).exception("Email draft creation failed for job %s", self.arguments[0])
             self.completed.emit(False, f"{type(exc).__name__}: {exc}")
 
 
