@@ -139,11 +139,11 @@ def build_resume(path, data):
     target_paragraph = next((p for p in doc.paragraphs if "{{TARGET_ROLE}}" in p.text), None)
     if target_paragraph is not None:
         _replace_text_in_paragraph(target_paragraph, "{{TARGET_ROLE}}", target_role)
-    has_target_placeholder = any("{{TARGET_ROLE}}" in paragraph.text for paragraph in doc.paragraphs)
-    if not has_target_placeholder:
+    else:
+        # Older templates may contain a literal default role.
         for paragraph in doc.paragraphs:
             if paragraph.text.strip() == "Software Engineer":
-                paragraph.text = "{{TARGET_ROLE}}"
+                _replace_text_in_paragraph(paragraph, "Software Engineer", target_role)
                 break
     normal=lambda text:(text,"Normal",False,False)
     lines={"{{SUMMARY}}": [normal(data["summary"])],"{{EDUCATION_LIST}}":[],"{{EXPERIENCE_LIST}}":[],"{{PROJECTS_LIST}}":[],"{{CERTIFICATIONS_LIST}}":[],"{{SKILLS_LIST}}":[]}

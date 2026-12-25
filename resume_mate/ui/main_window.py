@@ -68,19 +68,32 @@ class MainWindow(QMainWindow):
     def build_jobs_page(self):
         page=QWidget();layout=QVBoxLayout(page);filters=QHBoxLayout()
         self.stage_filter=QComboBox();self.stage_filter.addItems(["All stages","Queue","Processing","Processed","Email drafted"])
-        self.from_date=QDateEdit(calendarPopup=True);self.from_date.setDisplayFormat("yyyy-MM-dd");self.from_date.setDate(QDate.currentDate().addYears(-10))
-        self.to_date=QDateEdit(calendarPopup=True);self.to_date.setDisplayFormat("yyyy-MM-dd");self.to_date.setDate(QDate.currentDate())
-        self.configure_calendar_arrows(self.from_date)
-        self.configure_calendar_arrows(self.to_date)
-        filters.setSpacing(14);filters.addWidget(QLabel("Stage:"));filters.addWidget(self.stage_filter);filters.addSpacing(18);filters.addWidget(QLabel("Date from:"));filters.addWidget(self.from_date);filters.addSpacing(18);filters.addWidget(QLabel("Date to:"));filters.addWidget(self.to_date);filters.addStretch()
-        for widget in (self.stage_filter,self.from_date,self.to_date):
-            signal=widget.currentIndexChanged if isinstance(widget,QComboBox) else widget.dateChanged;signal.connect(self.refresh)
+        from PySide6.QtWidgets import QCheckBox, QLineEdit
+        self.date_enabled=QCheckBox("Date:")
+        self.date_enabled.setChecked(True)
+        self.job_date=QDateEdit(calendarPopup=True)
+        self.job_date.setDisplayFormat("yyyy-MM-dd")
+        self.job_date.setDate(QDate.currentDate())
+        self.configure_calendar_arrows(self.job_date)
+        self.job_search=QLineEdit()
+        self.job_search.setPlaceholderText("Filter by role or company")
+        filters.setSpacing(14)
+        filters.addWidget(QLabel("Stage:"))
+        filters.addWidget(self.stage_filter)
+        filters.addWidget(self.date_enabled)
+        filters.addWidget(self.job_date)
+        filters.addWidget(self.job_search, 1)
+        self.stage_filter.currentIndexChanged.connect(self.refresh)
+        self.date_enabled.toggled.connect(self.job_date.setEnabled)
+        self.date_enabled.toggled.connect(self.refresh)
+        self.job_date.dateChanged.connect(self.refresh)
+        self.job_search.textChanged.connect(self.refresh)
         layout.addLayout(filters);actions=QHBoxLayout();actions.addStretch();self.page_actions=[]
         for key,label,handler in [("add","Add job",self.add_job),("play","Start queue",self.start_queue),("export","Export Excel",self.export)]:
             button=QPushButton(label);button.clicked.connect(handler);actions.addWidget(button);self.page_actions.append((key,button))
         layout.addLayout(actions);self.tables={}
         self.jobs_table=QueueView();self.jobs_table.stage_name="All stages";self.jobs_table.setHorizontalHeaderLabels(["ID","Role","Company","Email","Job status","Drafts","Added"])
-        self.jobs_table.cellDoubleClicked.connect(lambda *_:self.edit_job());self.jobs_table.setColumnCount(8);self.jobs_table.setHorizontalHeaderLabels(["ID","Role","Company","Email","Job status","Drafts","Added","Actions"]);self.jobs_table.horizontalHeader().setSectionResizeMode(7,QHeaderView.ResizeToContents);layout.addWidget(self.jobs_table)
+        self.jobs_table.cellDoubleClicked.connect(lambda *_:self.edit_job());self.jobs_table.setColumnCount(9);self.jobs_table.setHorizontalHeaderLabels(["ID","Role","Company","Email","Stage","Job status","Drafts","Added","Actions"]);self.jobs_table.horizontalHeader().setSectionResizeMode(8,QHeaderView.ResizeToContents);layout.addWidget(self.jobs_table)
         return page
     @staticmethod
     def configure_calendar_arrows(date_edit):
@@ -126,14 +139,19 @@ class MainWindow(QMainWindow):
     def refresh(self):
         with Session() as session:jobs=session.scalars(select(Job).options(selectinload(Job.drafts)).order_by(Job.created_at.desc())).all()
         stage=self.stage_filter.currentText() if hasattr(self,"stage_filter") else "All stages"
-        start=self.from_date.date().toPython() if hasattr(self,"from_date") else date.min;end=self.to_date.date().toPython() if hasattr(self,"to_date") else date.max
-        jobs=[job for job in jobs if (stage=="All stages" or job.stage==stage) and start<=job.created_at.date()<=end]
+        selected_date=self.job_date.date().toPython() if self.date_enabled.isChecked() else None
+        search=self.job_search.text().strip().casefold()
+        jobs=[job for job in jobs if (stage=="All stages" or job.stage==stage)
+              and (selected_date is None or job.created_at.date()==selected_date)
+              and (not search or search in job.role.casefold() or search in job.company.casefold())]
         if hasattr(self,"jobs_table"):
             self.jobs_table.setRowCount(len(jobs))
             from PySide6.QtWidgets import QTableWidgetItem
             for row,job in enumerate(jobs):
-                vals=[job.id,job.role,job.company,job.email,job.job_status,len(job.drafts),job.created_at.strftime("%Y-%m-%d")]
+                vals=[job.id,job.role,job.company,job.email,"",job.job_status,len(job.drafts),job.created_at.strftime("%Y-%m-%d")]
                 for col,value in enumerate(vals):self.jobs_table.setItem(row,col,QTableWidgetItem(str(value)))
+                from .stage_control import stage_control
+                self.jobs_table.setCellWidget(row,4,stage_control(job.id,job.stage,self.change_stage))
                 cell=QWidget();cell_layout=QHBoxLayout(cell);cell_layout.setContentsMargins(2,0,2,0);cell_layout.setSpacing(2)
                 for icon_file,tip,handler in [(f"jobs-{self.icon_variant}.svg","View job",self.view_job),(f"edit-{self.icon_variant}.svg","Edit job",self.edit_job),("play.svg","Queue / retry",self.process_selected),(f"repeat-{self.icon_variant}.svg","Regenerate draft",self.regenerate),("email.svg","Create Gmail draft",self.create_email_draft),("gmail.svg","View email drafts",self.show_email_drafts),("delete.svg","Delete job",self.delete_job)]:
                     button=QToolButton()
@@ -144,11 +162,18 @@ class MainWindow(QMainWindow):
                     button.setEnabled(job.stage != "Processing")
                     button.clicked.connect(lambda checked=False,r=row,fn=handler:self.run_row_action(r,fn))
                     cell_layout.addWidget(button)
-                self.jobs_table.setCellWidget(row,7,cell)
+                self.jobs_table.setCellWidget(row,8,cell)
                 self.jobs_table.setRowHeight(row,42)
             self.jobs_table.resizeColumnsToContents()
         if hasattr(self, "email_page"):
             self.email_page.refresh()
+    def change_stage(self,job_id,stage):
+        with Session.begin() as session:
+            job=session.get(Job,job_id)
+            if job is None or job.stage=="Processing":
+                return
+            job.stage=stage
+        self.refresh()
     def run_row_action(self,row,handler):
         self.jobs_table.selectRow(row);handler()
     def process_selected(self):

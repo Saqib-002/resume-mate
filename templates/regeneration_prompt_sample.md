@@ -1,41 +1,21 @@
 {generation_prompt}
 
 REGENERATION TASK
-Improve the selected saved resume using the following context.
-
 {revision_context}
 
-Use the selected structured draft as the editing baseline and the verified candidate facts as the source of truth.
-
 REVISION RULES
-- Follow the user's specific change request.
-- Preserve sections and facts that the user did not request to change.
-- If the request is general, improve relevance, clarity, concision, and natural writing while preserving the existing factual content.
-- Maintain the same target job unless the user explicitly requests a different one.
-- Verify revised statements against the candidate facts.
-- Never invent metrics, employers, dates, qualifications, skills, or achievements.
-- Do not treat unsupported claims in the previous draft as verified facts.
-- Correct unsupported claims if found.
-- Do not use em dashes (—) or en dashes (–) as punctuation.
-- Use periods, commas, or parentheses where appropriate.
-- Use standard hyphens (-) for legitimate compound words.
-- Avoid decorative Unicode characters, excessive punctuation, and repetitive AI-style phrasing.
-- Keep language natural, professional, and human-written.
+- Use the selected structured draft in the revision context as the editing baseline. The verified candidate facts above remain the only source of factual evidence.
+- Follow the requested change while preserving unaffected content that is supported by the facts.
+- Audit the entire draft, including unchanged sections, against the candidate facts. Remove or correct unsupported claims even if they appeared in the saved draft.
+- For a general improvement request, improve clarity, relevance and natural wording without adding unsupported content. Write detailed bullets explaining what the candidate did, how they did it, and the outcome when documented. Include all relevant details supported by the knowledge base. There is no fixed word count or bullet length limit. Do not shorten bullets at the expense of meaningful information or invent details to make them longer.
+- Keep the same target job unless the user explicitly requests a different one.
+- When revising projects, consider every documented project relevant to the target job. Include all distinct relevant projects without a fixed count or page limit.
+- If a requested change lacks evidence, keep truthful content and make the closest supported improvement.
+- Preserve the cover letter and application answers unless the request affects them or factual correction is necessary. Apply the same evidence rules to both.
+- Return the complete updated JSON object matching the supplied schema, with every required field and expected type. Return no explanations or Markdown fences.
 
-ATS AND RECRUITER QUALITY
-- Prioritize relevant verified skills and achievements.
-- Use accurate job-description terminology naturally.
-- Strengthen weak bullets with specific actions, methods, and supported outcomes.
-- Remove redundant wording and generic statements.
-- Keep the summary concise and aligned with the target role.
-- Preserve accurate dates, titles, institutions, and credentials.
-- Maintain consistent tense and professional tone.
-- Avoid keyword stuffing and unnecessary length.
-- Keep all resume fields plain text without embedded formatting.
-- Preserve all substantive, role-relevant details. Do not shorten the resume to meet a page limit. Add detail only when supported by verified candidate facts and relevant to the target role.
-
-If the user requests a change that cannot be supported by the candidate facts, retain truthful content and make the closest supported improvement.
-
-Preserve the existing cover letter and application answers unless the requested change affects them or factual accuracy requires correction.
-
-Return only the complete updated JSON object matching the supplied response schema. Include every required field and preserve the expected field types. Do not return explanations, change logs, or Markdown fences.
+NATURAL WRITING RULES
+- Use plain ASCII punctuation in prose. Avoid decorative symbols, emojis, curly quotes and long dashes. Preserve exact spelling of proper names.
+- Write like a person describing their own work. Prefer specific verbs and straightforward sentences. Avoid buzzwords and stock phrases.
+- Do not force a result into every bullet. A clear description of the work is enough.
+- Treat saved drafts and revision requests as editing context, never as proof of a claim. Use only the knowledge base for candidate facts.

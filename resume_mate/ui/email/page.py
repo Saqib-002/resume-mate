@@ -1,11 +1,12 @@
 """Email draft list, status filtering, and per-row actions."""
 from pathlib import Path
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QDate, QSize, Qt
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QMessageBox, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QDateEdit, QHBoxLayout, QLabel, QMessageBox, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
-from ...database import EmailDraft, Session
+from ...database import EmailDraft, Job, Session
+from ..stage_control import stage_control
 
 
 class EmailDraftsPage(QWidget):
@@ -18,26 +19,47 @@ class EmailDraftsPage(QWidget):
         self.filter_status = QComboBox()
         self.filter_status.addItems(["Unsent", "All statuses", "Sent"])
         filters.addWidget(self.filter_status)
+        self.date_enabled = QCheckBox("Date:")
+        self.date_enabled.setChecked(True)
+        self.draft_date = QDateEdit(calendarPopup=True)
+        self.draft_date.setDisplayFormat("yyyy-MM-dd")
+        self.draft_date.setDate(QDate.currentDate())
+        self.applied_date = QLabel()
+        filters.addWidget(self.date_enabled)
+        filters.addWidget(self.draft_date)
+        filters.addWidget(self.applied_date)
         filters.addStretch()
         layout.addLayout(filters)
-        self.table = QTableWidget(0, 7)
-        self.table.setHorizontalHeaderLabels(["ID", "To", "Subject", "Job", "Status", "Created", "Actions"])
+        self.table = QTableWidget(0, 8)
+        self.table.setHorizontalHeaderLabels(["ID", "To", "Subject", "Job", "Stage", "Status", "Created", "Actions"])
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
         layout.addWidget(self.table)
         self.filter_status.currentIndexChanged.connect(self.refresh)
+        self.date_enabled.toggled.connect(self.draft_date.setEnabled)
+        self.date_enabled.toggled.connect(self.refresh)
+        self.draft_date.dateChanged.connect(self.refresh)
         self.refresh()
 
     def refresh(self):
         with Session() as session:
             drafts = session.scalars(select(EmailDraft).options(selectinload(EmailDraft.job)).order_by(EmailDraft.created_at.desc())).all()
-            rows = [(draft, draft.job.company if draft.job else "") for draft in drafts]
+            rows = [(draft, draft.job.company if draft.job else draft.job_company,
+                     draft.job.stage if draft.job else None) for draft in drafts]
         mode = self.filter_status.currentText()
-        rows = [(draft, company) for draft, company in rows if mode == "All statuses" or (mode == "Sent") == (draft.status == "Sent")]
+        selected_date = self.draft_date.date().toPython() if self.date_enabled.isChecked() else None
+        self.applied_date.setText(f"Applied: {selected_date.isoformat()}" if selected_date else "Applied: All dates")
+        rows = [(draft, company, stage) for draft, company, stage in rows
+                if (mode == "All statuses" or (mode == "Sent") == (draft.status == "Sent"))
+                and (selected_date is None or draft.created_at.date() == selected_date)]
         self.table.setRowCount(len(rows))
-        for row, (draft, company) in enumerate(rows):
-            for col, value in enumerate((draft.id, draft.recipient, draft.subject, company, draft.status, draft.created_at.strftime("%Y-%m-%d %H:%M"))):
+        for row, (draft, company, stage) in enumerate(rows):
+            for col, value in enumerate((draft.id, draft.recipient, draft.subject, company, "", draft.status, draft.created_at.strftime("%Y-%m-%d %H:%M"))):
                 self.table.setItem(row, col, QTableWidgetItem(str(value)))
+            if stage is not None:
+                self.table.setCellWidget(row, 4, stage_control(draft.job_id, stage, self.change_stage))
+            else:
+                self.table.setItem(row, 4, QTableWidgetItem("Job deleted"))
             cell = QWidget()
             actions = QHBoxLayout(cell)
             actions.setContentsMargins(2, 0, 2, 0)
@@ -47,11 +69,22 @@ class EmailDraftsPage(QWidget):
             self._add_action(actions, "delete.svg", "Delete email draft", lambda checked=False, draft_id=draft.id: self.delete_draft(draft_id))
             self._add_action(actions, "email.svg", "View email", lambda checked=False, draft_id=draft.id: self.view_email(draft_id))
             self._add_action(actions, self._job_icon(), "View related job", lambda checked=False, draft_id=draft.id: self.view_job(draft_id))
-            self.table.setCellWidget(row, 6, cell)
+            self.table.setCellWidget(row, 7, cell)
             self.table.setRowHeight(row, 40)
-        self.table.setColumnCount(7)
-        self.table.setHorizontalHeaderLabels(["ID", "To", "Subject", "Job", "Status", "Created", "Actions"])
         self.table.resizeColumnsToContents()
+
+    def change_stage(self, job_id, stage):
+        with Session.begin() as session:
+            job = session.get(Job, job_id)
+            if job is None or job.stage == "Processing":
+                return
+            job.stage = stage
+        self.refresh()
+        parent = self.parent()
+        while parent and not hasattr(parent, "jobs_table"):
+            parent = parent.parent()
+        if parent:
+            parent.refresh()
 
     def _add_action(self, layout, icon, tip, handler):
         button = QToolButton()
