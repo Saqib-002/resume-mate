@@ -1,5 +1,5 @@
 #define AppName "Resume Mate"
-#define AppVersion "1.0.1"
+#define AppVersion "1.0.3"
 #define AppPublisher "Resume Mate"
 #define AppExeName "ResumeMate.exe"
 

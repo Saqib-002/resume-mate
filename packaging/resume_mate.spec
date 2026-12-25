@@ -16,7 +16,8 @@ a = Analysis(
     hiddenimports=[
         "alembic.runtime.migration",
         "alembic.ddl.sqlite",
-        "docx2pdf",
+        "pythoncom",
+        "win32com.client",
         "keyring.backends.Windows",
         "googleapiclient.discovery",
         "googleapiclient.http",
